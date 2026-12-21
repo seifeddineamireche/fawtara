@@ -1,0 +1,180 @@
+import { DOCUMENT_TYPE_CODES, TRANSACTION_CODES } from './codes.js';
+import { formatScaled, formatScaledMinimal, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE } from './decimal.js';
+import type { Address, InvoiceInput } from './types.js';
+import type { Analysis } from './validate.js';
+import { el, text, type XmlElement, type XmlNode } from './xml.js';
+
+export const NS = {
+  invoice: 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2',
+  cac: 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2',
+  cbc: 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2',
+  ext: 'urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2',
+} as const;
+
+const CURRENCY = 'SAR';
+
+/** Nodes added when the invoice is signed. They are excluded from the invoice hash. */
+export interface SignatureSlots {
+  extensions: XmlNode;
+  qr: XmlElement;
+  signature: XmlElement;
+}
+
+function optional(name: string, value: string | undefined): XmlElement | null {
+  return value !== undefined && value.trim() !== '' ? text(name, value.trim()) : null;
+}
+
+function amount(name: string, value: bigint): XmlElement {
+  return text(name, formatScaled(value, MONEY_SCALE), { currencyID: CURRENCY });
+}
+
+function vatScheme(): XmlElement {
+  return el('cac:TaxScheme', null, text('cbc:ID', 'VAT'));
+}
+
+function postalAddress(address: Address): XmlElement {
+  return el(
+    'cac:PostalAddress',
+    null,
+    optional('cbc:StreetName', address.street),
+    optional('cbc:AdditionalStreetName', address.additionalStreet),
+    optional('cbc:BuildingNumber', address.buildingNumber),
+    optional('cbc:PlotIdentification', address.additionalNumber),
+    optional('cbc:CitySubdivisionName', address.district),
+    optional('cbc:CityName', address.city),
+    optional('cbc:PostalZone', address.postalCode),
+    optional('cbc:CountrySubentity', address.region),
+    el('cac:Country', null, text('cbc:IdentificationCode', address.countryCode)),
+  );
+}
+
+function supplierParty(input: InvoiceInput): XmlElement {
+  const s = input.seller;
+  return el(
+    'cac:AccountingSupplierParty',
+    null,
+    el(
+      'cac:Party',
+      null,
+      el('cac:PartyIdentification', null, text('cbc:ID', s.id.value.trim(), { schemeID: s.id.scheme })),
+      postalAddress(s.address),
+      el('cac:PartyTaxScheme', null, text('cbc:CompanyID', s.vatNumber), vatScheme()),
+      el('cac:PartyLegalEntity', null, text('cbc:RegistrationName', s.name.trim())),
+    ),
+  );
+}
+
+function customerParty(input: InvoiceInput): XmlElement {
+  const b = input.buyer;
+  if (!b || (!b.name && !b.vatNumber && !b.id && !b.address)) return el('cac:AccountingCustomerParty', null);
+  return el(
+    'cac:AccountingCustomerParty',
+    null,
+    el(
+      'cac:Party',
+      null,
+      b.id ? el('cac:PartyIdentification', null, text('cbc:ID', b.id.value.trim(), { schemeID: b.id.scheme })) : null,
+      b.address ? postalAddress(b.address) : null,
+      b.vatNumber ? el('cac:PartyTaxScheme', null, text('cbc:CompanyID', b.vatNumber), vatScheme()) : null,
+      b.name ? el('cac:PartyLegalEntity', null, text('cbc:RegistrationName', b.name.trim())) : null,
+    ),
+  );
+}
+
+/**
+ * Builds the UBL 2.1 invoice tree. When `slots` is given, the signature block, the QR reference and
+ * the cac:Signature element are placed where ZATCA expects them.
+ */
+export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string, slots?: SignatureSlots): XmlElement {
+  const type = input.type ?? 'invoice';
+  const rate = (v: bigint) => formatScaled(v, RATE_SCALE);
+  const isNote = type === 'credit-note' || type === 'debit-note';
+
+  return el(
+    'Invoice',
+    { xmlns: NS.invoice, 'xmlns:cac': NS.cac, 'xmlns:cbc': NS.cbc, 'xmlns:ext': NS.ext },
+    slots?.extensions,
+    text('cbc:ProfileID', 'reporting:1.0'),
+    text('cbc:ID', input.number.trim()),
+    text('cbc:UUID', uuid),
+    text('cbc:IssueDate', input.issueDate),
+    text('cbc:IssueTime', input.issueTime),
+    text('cbc:InvoiceTypeCode', DOCUMENT_TYPE_CODES[type], { name: TRANSACTION_CODES[input.kind] }),
+    optional('cbc:Note', input.note),
+    text('cbc:DocumentCurrencyCode', CURRENCY),
+    text('cbc:TaxCurrencyCode', CURRENCY),
+    isNote && input.billingReference
+      ? el('cac:BillingReference', null, el('cac:InvoiceDocumentReference', null, text('cbc:ID', input.billingReference.trim())))
+      : null,
+    el('cac:AdditionalDocumentReference', null, text('cbc:ID', 'ICV'), text('cbc:UUID', String(input.icv))),
+    el(
+      'cac:AdditionalDocumentReference',
+      null,
+      text('cbc:ID', 'PIH'),
+      el('cac:Attachment', null, text('cbc:EmbeddedDocumentBinaryObject', input.pih, { mimeCode: 'text/plain' })),
+    ),
+    slots?.qr,
+    slots?.signature,
+    supplierParty(input),
+    customerParty(input),
+    input.supplyDate
+      ? el('cac:Delivery', null, text('cbc:ActualDeliveryDate', input.supplyDate), optional('cbc:LatestDeliveryDate', input.supplyEndDate))
+      : null,
+    input.paymentMeansCode || (isNote && input.noteReason)
+      ? el(
+          'cac:PaymentMeans',
+          null,
+          text('cbc:PaymentMeansCode', input.paymentMeansCode ?? '1'),
+          isNote ? optional('cbc:InstructionNote', input.noteReason) : null,
+        )
+      : null,
+    el('cac:TaxTotal', null, amount('cbc:TaxAmount', a.vat)),
+    el(
+      'cac:TaxTotal',
+      null,
+      amount('cbc:TaxAmount', a.vat),
+      ...a.breakdown.map((b) =>
+        el(
+          'cac:TaxSubtotal',
+          null,
+          amount('cbc:TaxableAmount', b.taxable),
+          amount('cbc:TaxAmount', b.tax),
+          el(
+            'cac:TaxCategory',
+            null,
+            text('cbc:ID', b.category),
+            text('cbc:Percent', rate(b.rate)),
+            optional('cbc:TaxExemptionReasonCode', b.exemptionReasonCode),
+            optional('cbc:TaxExemptionReason', b.exemptionReason),
+            vatScheme(),
+          ),
+        ),
+      ),
+    ),
+    el(
+      'cac:LegalMonetaryTotal',
+      null,
+      amount('cbc:LineExtensionAmount', a.lineExtension),
+      amount('cbc:TaxExclusiveAmount', a.lineExtension),
+      amount('cbc:TaxInclusiveAmount', a.lineExtension + a.vat),
+      amount('cbc:PayableAmount', a.lineExtension + a.vat),
+    ),
+    ...a.lines.map((line, i) =>
+      el(
+        'cac:InvoiceLine',
+        null,
+        text('cbc:ID', String(i + 1)),
+        text('cbc:InvoicedQuantity', formatScaledMinimal(line.quantity, QUANTITY_SCALE), { unitCode: line.unitCode }),
+        amount('cbc:LineExtensionAmount', line.net),
+        el('cac:TaxTotal', null, amount('cbc:TaxAmount', line.vat), amount('cbc:RoundingAmount', line.total)),
+        el(
+          'cac:Item',
+          null,
+          text('cbc:Name', line.name.trim()),
+          el('cac:ClassifiedTaxCategory', null, text('cbc:ID', line.category), text('cbc:Percent', rate(line.rate)), vatScheme()),
+        ),
+        el('cac:Price', null, amount('cbc:PriceAmount', line.unitPrice)),
+      ),
+    ),
+  );
+}

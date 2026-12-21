@@ -1,0 +1,59 @@
+{
+  "name": "fawtara",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript library for Saudi ZATCA e-invoicing (Phase 1 and Phase 2): UBL 2.1 XML, XAdES signing, QR codes and the invoice hash chain. Unofficial.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "node -e \"require('fs').rmSync('dist-tests',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
+    "check:zatca-sdk": "npm run build && node scripts/zatca-sdk-check.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "zatca",
+    "fatoora",
+    "e-invoice",
+    "einvoice",
+    "saudi",
+    "ksa",
+    "vat",
+    "ubl",
+    "xades",
+    "qr",
+    "invoice"
+  ],
+  "author": "Seif Eddine Amireche (https://github.com/seifeddineamireche)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seifeddineamireche/fawtara.git"
+  },
+  "bugs": {
+    "url": "https://github.com/seifeddineamireche/fawtara/issues"
+  },
+  "homepage": "https://github.com/seifeddineamireche/fawtara#readme",
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.8.2"
+  }
+}

@@ -1,0 +1,48 @@
+name: ZATCA SDK
+
+# Signs sample invoices with fawtara and validates them with the official ZATCA SDK
+# (XSD, EN 16931 and KSA rules, QR code, signature and PIH checks).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SDK_NAME: zatca-einvoicing-sdk-Java-238-R3.4.9
+  # Java 11 build of SDK 238-R3.4.9, linked from https://sandbox.zatca.gov.sa/downloadSDK
+  SDK_URL: https://sadzit.sharepoint.com/:u:/s/EXTERNALZATCA/IQDRc_tByQ-8Q781gfdRGD6ZAYfH_bceOCya9zw6_ITpvA4?e=dhtIeG&download=1
+  SDK_SHA256: 587492220afd6666d974762bdb4a7961431e841993884fc3f2a210375a55434c
+
+jobs:
+  validate:
+    name: Official SDK 238-R3.4.9
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # The SDK needs Java 11 to 14: newer Java versions cannot verify secp256k1 signatures.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - run: npm ci
+      - name: Download the ZATCA SDK and check its SHA-256
+        run: |
+          curl -fsSL --retry 3 -o sdk.zip "$SDK_URL"
+          echo "$SDK_SHA256  sdk.zip" | sha256sum -c -
+          unzip -q sdk.zip -d sdk
+      - run: npm run check:zatca-sdk -- --sdk "sdk/$SDK_NAME" --out zatca-sdk-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-invoices
+          path: zatca-sdk-results/*.xml

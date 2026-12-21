@@ -1,0 +1,200 @@
+/** A decimal value. Strings are recommended for money ("12.50"); numbers are accepted. */
+export type Decimal = number | string;
+
+/** `standard` = tax invoice (B2B, cleared by ZATCA). `simplified` = simplified tax invoice (B2C, reported). */
+export type InvoiceKind = 'standard' | 'simplified';
+
+/** 388 = invoice, 381 = credit note, 383 = debit note. */
+export type DocumentType = 'invoice' | 'credit-note' | 'debit-note';
+
+/** VAT category: S = standard rate, Z = zero rated, E = exempt, O = out of scope. */
+export type VatCategory = 'S' | 'Z' | 'E' | 'O';
+
+/** Seller identification schemes accepted by ZATCA (BR-KSA-08). */
+export type SellerIdScheme = 'CRN' | 'MOM' | 'MLS' | '700' | 'SAG' | 'OTH';
+
+/** Buyer identification schemes accepted by ZATCA (BR-KSA-14). */
+export type BuyerIdScheme = 'TIN' | 'CRN' | 'MOM' | 'MLS' | '700' | 'SAG' | 'NAT' | 'GCC' | 'IQA' | 'PAS' | 'OTH';
+
+/** Payment means codes accepted by ZATCA (BR-KSA-16): 10 cash, 30 credit, 42 bank account, 48 bank card, 1 not defined. */
+export type PaymentMeansCode = '10' | '30' | '42' | '48' | '1';
+
+export interface Address {
+  /** Street name (BT-35 / BT-50). */
+  street?: string;
+  /** Additional street name (BT-36 / BT-51). */
+  additionalStreet?: string;
+  /** Building number, 4 digits for Saudi addresses (KSA-17). */
+  buildingNumber?: string;
+  /** Additional number of the Saudi national address, 4 digits (KSA-23 / KSA-19). */
+  additionalNumber?: string;
+  /** District / neighborhood (KSA-3 / KSA-4). */
+  district?: string;
+  /** City (BT-37 / BT-52). */
+  city?: string;
+  /** Postal code, 5 digits for Saudi addresses (BT-38 / BT-53). */
+  postalCode?: string;
+  /** Region / province (BT-39 / BT-54). */
+  region?: string;
+  /** ISO 3166-1 alpha-2 country code (BT-40 / BT-55). */
+  countryCode: string;
+}
+
+export interface Seller {
+  /** Registered name (BT-27). */
+  name: string;
+  /** VAT registration number: 15 digits, starts and ends with 3 (BT-31). */
+  vatNumber: string;
+  /** Other seller identification, for example the commercial registration number (BT-29). */
+  id: { scheme: SellerIdScheme; value: string };
+  /** Saudi national address of the seller. */
+  address: Address;
+}
+
+export interface Buyer {
+  /** Registered name (BT-44). Required for standard invoices. */
+  name?: string;
+  /** VAT registration number (BT-48). */
+  vatNumber?: string;
+  /** Other buyer identification (BT-46). */
+  id?: { scheme: BuyerIdScheme; value: string };
+  /** Postal address. Required for standard invoices. */
+  address?: Address;
+}
+
+export interface InvoiceLineInput {
+  /** Item name (BT-153). */
+  name: string;
+  /** Invoiced quantity (BT-129), positive, up to 6 decimals. */
+  quantity: Decimal;
+  /** Item net price excluding VAT (BT-146), up to 2 decimals. */
+  unitPrice: Decimal;
+  /** Unit of measure code (UN/ECE rec 20). Defaults to "PCE". */
+  unitCode?: string;
+  /** VAT category. Defaults to "S". */
+  vatCategory?: VatCategory;
+  /** VAT rate in percent, up to 2 decimals. Defaults to 15 for category S and 0 otherwise. */
+  vatRate?: Decimal;
+  /** VATEX exemption reason code, required for categories Z, E and O. Example: "VATEX-SA-32". */
+  exemptionReasonCode?: string;
+  /** Exemption reason text, required for categories Z, E and O. */
+  exemptionReason?: string;
+}
+
+export interface InvoiceInput {
+  kind: InvoiceKind;
+  /** Defaults to "invoice". */
+  type?: DocumentType;
+  /** Invoice number (BT-1). */
+  number: string;
+  /** Invoice UUID (KSA-1). Generated when omitted. */
+  uuid?: string;
+  /** Issue date, YYYY-MM-DD (BT-2). */
+  issueDate: string;
+  /** Issue time, HH:MM:SS (KSA-25). */
+  issueTime: string;
+  /** Invoice counter value of the issuing device (KSA-16). */
+  icv: number;
+  /** Previous invoice hash, base64 (KSA-13). Use GENESIS_PIH for the first invoice. */
+  pih: string;
+  /** Only "SAR" is supported in this version. */
+  currency?: 'SAR';
+  seller: Seller;
+  buyer?: Buyer;
+  lines: InvoiceLineInput[];
+  /** Supply date, YYYY-MM-DD (KSA-5). Required for standard tax invoices. */
+  supplyDate?: string;
+  /** Supply end date, YYYY-MM-DD (KSA-24). */
+  supplyEndDate?: string;
+  /** Payment means code (BT-81). Required for standard invoices. */
+  paymentMeansCode?: PaymentMeansCode;
+  /** Number of the original invoice, required for credit and debit notes (BT-25). */
+  billingReference?: string;
+  /** Reason for issuing a credit or debit note (KSA-10). */
+  noteReason?: string;
+  /** Free text note (BT-22). */
+  note?: string;
+}
+
+export interface ValidationIssue {
+  /** ZATCA rule id when the check mirrors a ZATCA rule (for example "BR-KSA-37"), otherwise a FAWTARA-* id. */
+  code: string;
+  /** Path of the input field, for example "seller.address.buildingNumber". */
+  field: string;
+  message: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  issues: ValidationIssue[];
+}
+
+export interface ValidateOptions {
+  /** Clock used for the "issue date is not in the future" check. Defaults to now. */
+  now?: Date;
+}
+
+export interface LineTotals {
+  /** Line net amount (BT-131). */
+  net: string;
+  /** Line VAT amount (KSA-11). */
+  vat: string;
+  /** Line amount including VAT (KSA-12). */
+  total: string;
+}
+
+export interface VatBreakdown {
+  category: VatCategory;
+  rate: string;
+  taxableAmount: string;
+  taxAmount: string;
+  exemptionReasonCode?: string;
+  exemptionReason?: string;
+}
+
+export interface InvoiceTotals {
+  /** Sum of line net amounts (BT-106). */
+  lineExtension: string;
+  /** Total without VAT (BT-109). */
+  taxExclusive: string;
+  /** Total VAT (BT-110). */
+  vat: string;
+  /** Total with VAT (BT-112). */
+  taxInclusive: string;
+  /** Amount due (BT-115). */
+  payable: string;
+  lines: LineTotals[];
+  breakdown: VatBreakdown[];
+}
+
+export interface Signer {
+  /** ZATCA-issued certificate: PEM, base64 DER, or the base64 `binarySecurityToken` returned by the ZATCA API. */
+  certificate: string;
+  /** EC secp256k1 private key: PEM (SEC1 or PKCS#8) or base64 DER. */
+  privateKey: string;
+}
+
+export interface BuildOptions extends ValidateOptions {}
+
+export interface SignOptions extends ValidateOptions {
+  /** Signing time written to the XAdES properties. Defaults to now. */
+  signingTime?: Date;
+}
+
+export interface BuiltInvoice {
+  /** UBL 2.1 XML without signature and QR code. */
+  xml: string;
+  /** Invoice hash (base64 SHA-256). Use it as the PIH of the next invoice. */
+  invoiceHash: string;
+  uuid: string;
+  totals: InvoiceTotals;
+}
+
+export interface SignedInvoice extends BuiltInvoice {
+  /** Signed UBL 2.1 XML with the XAdES signature and the QR code. */
+  xml: string;
+  /** ECDSA signature of the invoice hash, base64 DER. */
+  signature: string;
+  /** QR code payload, base64 TLV. */
+  qr: string;
+}
