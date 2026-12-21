@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `createCsr`: certificate signing request for the ZATCA compliance and renewal APIs, with the template name of each
+  environment and checks of the CSR fields (`CsrValidationError`).
+- `ZatcaClient`: compliance CSID, compliance checks, production CSID and its renewal, reporting and clearance.
+  Uses the global `fetch`; rejected invoices are returned with ZATCA's messages, other failures throw `ZatcaApiError`.
+- `npm run check:zatca-sandbox` runs the whole onboarding flow against ZATCA's developer portal with sample data.
+- Fix: the QR code timestamp (tag 3) no longer ends with `Z`. It is the invoice's local issue date and time, as in
+  ZATCA's samples; the ZATCA API warned `invoiceTimeStamp_QRCODE_INVALID` (KSA-25).
+
 ## 0.1.0
 
 First release.

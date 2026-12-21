@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { signInvoice, parseCertificate, GENESIS_PIH } from '../dist/index.js';
 import { createTestCertificate } from './test-certificate.mjs';
+import { samples, seller } from './samples.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -88,91 +89,17 @@ function loadKey(text) {
   }
 }
 
-// Sample data. The seller VAT number matches the SDK's sample certificate.
-const seller = {
-  name: 'مؤسسة فوترة التجريبية',
-  vatNumber: '312345678900003',
-  id: { scheme: 'CRN', value: '1010010000' },
-  address: {
-    street: 'طريق الملك فهد',
-    buildingNumber: '2322',
-    additionalNumber: '8228',
-    district: 'العليا',
-    city: 'الرياض',
-    postalCode: '12211',
-    region: 'الرياض',
-    countryCode: 'SA',
-  },
-};
-const businessBuyer = {
-  name: 'شركة المشتري المحدودة',
-  vatNumber: '300000000000003',
-  address: {
-    street: 'شارع التحلية',
-    buildingNumber: '1111',
-    additionalNumber: '2222',
-    district: 'الروضة',
-    city: 'جدة',
-    postalCode: '23435',
-    region: 'مكة المكرمة',
-    countryCode: 'SA',
-  },
-};
+// The seller VAT number of the samples matches the SDK 3.0.x sample certificate.
 const base = { issueDate: '2026-12-20', issueTime: '10:15:00', icv: 1, pih: GENESIS_PIH, seller };
-const goods = [
-  { name: 'حاسوب محمول', quantity: 1, unitPrice: '3500.00' },
-  { name: 'فأرة لاسلكية', quantity: 3, unitPrice: '45.50' },
+const sdkCases = [
+  'simplified-invoice',
+  'standard-invoice',
+  'simplified-credit-note',
+  'standard-debit-note',
+  'simplified-mixed-vat',
+  'simplified-decimal-quantity',
 ];
-
-const cases = {
-  'simplified-invoice': { ...base, kind: 'simplified', number: 'SME-0001', lines: goods },
-  'standard-invoice': {
-    ...base,
-    kind: 'standard',
-    number: 'STD-0001',
-    buyer: businessBuyer,
-    supplyDate: '2026-12-20',
-    paymentMeansCode: '42',
-    lines: goods,
-  },
-  'simplified-credit-note': {
-    ...base,
-    kind: 'simplified',
-    type: 'credit-note',
-    number: 'SME-CN-0001',
-    billingReference: 'SME-0001',
-    noteReason: 'إرجاع فأرة لاسلكية',
-    paymentMeansCode: '10',
-    lines: [{ name: 'فأرة لاسلكية', quantity: 1, unitPrice: '45.50' }],
-  },
-  'standard-debit-note': {
-    ...base,
-    kind: 'standard',
-    type: 'debit-note',
-    number: 'STD-DN-0001',
-    buyer: businessBuyer,
-    billingReference: 'STD-0001',
-    noteReason: 'فرق سعر متفق عليه',
-    paymentMeansCode: '30',
-    lines: [{ name: 'تعديل سعر', quantity: 1, unitPrice: '100.00' }],
-  },
-  'simplified-mixed-vat': {
-    ...base,
-    kind: 'simplified',
-    number: 'SME-0002',
-    lines: [
-      { name: 'خدمة صيانة', quantity: 2, unitPrice: '150.00' },
-      { name: 'دواء', quantity: 4, unitPrice: '12.25', vatCategory: 'Z', exemptionReasonCode: 'VATEX-SA-35' },
-      { name: 'خدمة مالية', quantity: 1, unitPrice: '20.00', vatCategory: 'E', exemptionReasonCode: 'VATEX-SA-29' },
-    ],
-  },
-  'simplified-decimal-quantity': {
-    ...base,
-    kind: 'simplified',
-    number: 'SME-0003',
-    lines: [{ name: 'وقود (لتر)', quantity: '12.5', unitPrice: '2.18', unitCode: 'LTR' }],
-  },
-};
+const cases = Object.fromEntries(sdkCases.map((name) => [name, { ...base, ...samples[name] }]));
 
 const javaBin = arg('java') ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java');
 const javaVersion = spawnSync(javaBin, ['-version'], { encoding: 'utf8' }).stderr?.split(/\r?\n/)[0] ?? 'unknown';

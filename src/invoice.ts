@@ -184,7 +184,9 @@ export function signInvoice(input: InvoiceInput, signer: Signer, options: SignOp
   const qr = encodeQr({
     sellerName: input.seller.name.trim(),
     vatNumber: input.seller.vatNumber,
-    timestamp: `${input.issueDate}T${input.issueTime}Z`,
+    // Same local time as cbc:IssueDate/cbc:IssueTime, without a zone, as in ZATCA's samples. With a "Z" the
+    // ZATCA API warns invoiceTimeStamp_QRCODE_INVALID (KSA-25).
+    timestamp: `${input.issueDate}T${input.issueTime}`,
     total: totals.taxInclusive,
     vatTotal: totals.vat,
     invoiceHash,

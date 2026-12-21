@@ -16,8 +16,8 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 ## Checked against the official ZATCA SDK
 
 [`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs six sample invoices with fawtara and runs them
-through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results with SDK **238-R3.4.9** on
-Java 11 (Temurin 11.0.33.1): **6 of 6 invoices passed.**
+through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of fawtara 0.1.0 with SDK
+**238-R3.4.9** on Java 11 (Temurin 11.0.33.1): **6 of 6 invoices passed.**
 
 | Sample | Kind | XSD | EN 16931 | KSA | QR | Signature | PIH |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -43,6 +43,26 @@ npm run check:zatca-sdk -- --sdk path/to/zatca-einvoicing-sdk-Java-238-R3.4.9 --
 
 The sample key shipped with SDK 3.4.9 does not match its sample certificate. The script detects this and signs with
 a throwaway self-signed certificate instead.
+
+## Checked against ZATCA's developer portal
+
+[`scripts/zatca-sandbox-check.mjs`](scripts/zatca-sandbox-check.mjs) runs the whole onboarding flow against ZATCA's
+developer portal (sandbox API) with made-up data. Result on 21 December 2026: **every step passed, with no warnings.**
+
+| Step | Result |
+| --- | --- |
+| Compliance CSID for a CSR made by `createCsr` | issued |
+| Compliance checks: standard and simplified invoice, credit note and debit note (6 invoices) | passed, HTTP 200 |
+| Production CSID | issued |
+| Reporting of a simplified invoice | `REPORTED` |
+| Clearance of a standard invoice | `CLEARED`, stamped invoice returned |
+
+- The compliance certificate is issued for fawtara's CSR, and the signatures of the 6 invoices verify with it.
+- The developer portal answers the production CSID request with a fixed test certificate (VAT number
+  399999999900003) that does not match the CSR key. Reporting and clearance accepted the invoices anyway, so these
+  two steps check the API calls and the invoice content, not a signature made with a production certificate.
+- The simulation and production environments need a real OTP from a taxpayer's Fatoora account, so they were not
+  tested.
 
 ## Install
 
@@ -160,6 +180,65 @@ const { valid, issues } = validateInvoice(input);
 
 Issue codes are the ZATCA rule ids when the check mirrors a ZATCA rule, and `FAWTARA-*` otherwise.
 
+## Onboarding: CSR and certificates (CSIDs)
+
+Each e-invoicing unit (a POS, a server, an ERP instance) needs its own key and certificate. The OTP comes from the
+[Fatoora portal](https://fatoora.zatca.gov.sa) and is valid for one hour.
+
+```ts
+import { createCsr, generateKeyPair, signInvoice, ZatcaClient } from 'fawtara';
+
+const { privateKey } = generateKeyPair(); // keep it secret: it signs every invoice of this unit
+const csr = createCsr({
+  privateKey,
+  environment: 'production', // 'sandbox' (developer portal), 'simulation' or 'production'
+  commonName: 'POS-001',
+  serialNumber: '1-MyCompany|2-1.0.0|3-ed22f1d8-e6a2-1118-9b58-d9a8f11e445f', // provider | version | unit serial
+  vatNumber: '399999999900003',
+  organizationName: 'مؤسسة المثال التجارية',
+  organizationUnit: 'فرع الرياض', // for a VAT group: the 10-digit TIN of the member
+  invoiceTypes: 'both', // 'standard', 'simplified' or 'both'
+  address: 'الرياض، طريق الملك فهد 2322',
+  industry: 'Retail',
+});
+
+const zatca = new ZatcaClient({ environment: 'production' });
+
+// 1. Compliance CSID.
+const compliance = await zatca.requestComplianceCsid({ csr, otp: '123456' });
+
+// 2. Compliance checks: one signed sample of each invoice type the unit issues.
+const sample = signInvoice(sampleInvoice, { certificate: compliance.binarySecurityToken, privateKey });
+const check = await zatca.checkCompliance(compliance, sample);
+check.accepted; // true when ZATCA accepted it
+check.validationResults.errorMessages; // [{ code, message, ... }] otherwise
+
+// 3. Production CSID. Store its binarySecurityToken and secret with the private key.
+const production = await zatca.requestProductionCsid(compliance, compliance.requestId);
+```
+
+`createCsr` sets the certificate template for the environment (`ZATCA-Code-Signing`, `PREZATCA-Code-Signing` or
+`TSTZATCA-Code-Signing`) and checks the fields first: it throws `CsrValidationError` with the list of issues.
+
+## Reporting and clearance
+
+```ts
+const signer = { certificate: production.binarySecurityToken, privateKey };
+
+// Simplified invoices (B2C): report within 24 hours.
+const reported = await zatca.reportInvoice(production, signInvoice(simplified, signer));
+reported.accepted; // HTTP 200, or 202 = accepted with warnings
+reported.status; // 'REPORTED' or 'NOT_REPORTED'
+
+// Standard invoices (B2B): clear before sending them to the buyer.
+const cleared = await zatca.clearInvoice(production, signInvoice(standard, signer));
+cleared.clearedInvoice; // the XML stamped by ZATCA: keep this one and send it to the buyer
+```
+
+Rejected invoices (HTTP 400) and duplicates (409) are returned with `accepted: false` and ZATCA's messages. Other
+HTTP errors, timeouts and network failures throw `ZatcaApiError`, with `status` and the response `body`. The client
+uses the global `fetch` and needs no other library; pass `fetch` in the options to use your own.
+
 ## API
 
 | Function | What it does |
@@ -171,6 +250,8 @@ Issue codes are the ZATCA rule ids when the check mirrors a ZATCA rule, and `FAW
 | `encodeQr(fields)` / `decodeQr(payload)` | QR TLV payload. Tags 1 to 5 are the Phase 1 QR code. |
 | `parseCertificate(cert)` | Issuer, serial number, public key and digest of a certificate. |
 | `generateKeyPair()` | New secp256k1 key pair (PEM) for your CSR. |
+| `createCsr(input)` | Certificate signing request for the compliance and renewal APIs. |
+| `new ZatcaClient({ environment })` | `requestComplianceCsid`, `checkCompliance`, `requestProductionCsid`, `renewProductionCsid`, `reportInvoice`, `clearInvoice`. |
 | `GENESIS_PIH` | Previous invoice hash for the first invoice. |
 
 Amounts are given as decimal strings or numbers and computed on integer halalas (no floating point errors).
@@ -181,8 +262,7 @@ Line and category VAT are rounded half up to 2 decimals.
 - Currencies other than SAR.
 - Document or line allowances and charges, prepayments.
 - Export, third party, nominal, summary and self-billed invoice flags.
-- Generating the CSR and calling the ZATCA onboarding, reporting and clearance APIs. For now, create the CSR
-  with the ZATCA SDK (`fatoora -csr`) and send the XML from your own HTTP client.
+- Keeping the invoice counter and previous hash between runs: store them yourself, per e-invoicing unit.
 
 Issues and pull requests are welcome.
 
@@ -193,6 +273,7 @@ npm install
 npm run typecheck
 npm test
 npm run check:zatca-sdk -- --sdk path/to/sdk   # needs Java 11 to 14
+npm run check:zatca-sandbox                      # calls ZATCA's developer portal with sample data
 ```
 
 ## License

@@ -4,3 +4,16 @@ export { validateInvoice, computeTotals, InvoiceValidationError } from './valida
 export { encodeQr, decodeQr, type QrFields, type DecodedQr } from './qr.js';
 export { parseCertificate, normalizeCertificate, type CertificateInfo } from './certificate.js';
 export { GENESIS_PIH, EXEMPTION_REASONS } from './codes.js';
+export { createCsr, CsrValidationError, CERTIFICATE_TEMPLATES, type CsrInput, type Csr, type ZatcaEnvironment } from './csr.js';
+export {
+  ZatcaClient,
+  ZatcaApiError,
+  ZATCA_API_URLS,
+  type ZatcaClientOptions,
+  type ZatcaCredentials,
+  type CsidResponse,
+  type SubmissionResult,
+  type ZatcaValidationResults,
+  type ZatcaMessage,
+  type InvoiceSubmission,
+} from './api.js';
