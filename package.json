@@ -1,7 +1,7 @@
 {
   "name": "fawtara",
-  "version": "0.1.0",
-  "description": "Zero-dependency TypeScript library for Saudi ZATCA e-invoicing (Phase 1 and Phase 2): UBL 2.1 XML, XAdES signing, QR codes and the invoice hash chain. Unofficial.",
+  "version": "0.2.0",
+  "description": "Zero-dependency TypeScript library for Saudi ZATCA e-invoicing (Phase 1 and Phase 2): UBL 2.1 XML, XAdES signing, QR codes, CSR and a client for the ZATCA onboarding, reporting and clearance APIs. Unofficial.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

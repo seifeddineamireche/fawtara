@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `createCsr`: certificate signing request for the ZATCA compliance and renewal APIs, with the template name of each
   environment and checks of the CSR fields (`CsrValidationError`).
