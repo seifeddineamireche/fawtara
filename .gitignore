@@ -3,9 +3,6 @@ dist/
 dist-tests/
 coverage/
 .zatca-sdk-check/
-zatca-sdk-results/
-sdk/
-sdk.zip
 *.log
 .DS_Store
 .env

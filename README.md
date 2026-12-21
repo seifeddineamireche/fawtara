@@ -1,7 +1,6 @@
 # fawtara
 
 [![CI](https://github.com/seifeddineamireche/fawtara/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/fawtara/actions/workflows/ci.yml)
-[![ZATCA SDK](https://github.com/seifeddineamireche/fawtara/actions/workflows/zatca-sdk.yml/badge.svg)](https://github.com/seifeddineamireche/fawtara/actions/workflows/zatca-sdk.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Zero-dependency TypeScript library for **Saudi e-invoicing (ZATCA / FATOORA), Phase 1 and Phase 2**.
@@ -16,38 +15,41 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 
 ## Checked against the official ZATCA SDK
 
-Every push signs six sample invoices with fawtara and runs them through the official
-[ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK) **238-R3.4.9**: XSD schema, EN 16931 rules, KSA rules,
-QR code, signature and previous-invoice-hash checks. See the
-[ZATCA SDK workflow](https://github.com/seifeddineamireche/fawtara/actions/workflows/zatca-sdk.yml) and
-[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs).
+[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs six sample invoices with fawtara and runs them
+through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results with SDK **238-R3.4.9**:
 
-| Sample | Kind |
-| --- | --- |
-| `simplified-invoice` | Simplified tax invoice (B2C) |
-| `standard-invoice` | Standard tax invoice (B2B) |
-| `simplified-credit-note` | Credit note for a simplified invoice |
-| `standard-debit-note` | Debit note for a standard invoice |
-| `simplified-mixed-vat` | Standard rate, zero rated and exempt lines on one invoice |
-| `simplified-decimal-quantity` | Decimal quantity (12.5 litres) |
+| Sample | Kind | XSD | EN 16931 | KSA | QR | PIH |
+| --- | --- | --- | --- | --- | --- | --- |
+| `simplified-invoice` | Simplified tax invoice (B2C) | passed | passed | passed | passed | passed |
+| `standard-invoice` | Standard tax invoice (B2B) | passed | passed | passed | not checked | passed |
+| `simplified-credit-note` | Credit note for a simplified invoice | passed | passed | passed | passed | passed |
+| `standard-debit-note` | Debit note for a standard invoice | passed | passed | passed | not checked | passed |
+| `simplified-mixed-vat` | Standard rate, zero rated and exempt lines | passed | passed | passed | passed | passed |
+| `simplified-decimal-quantity` | Decimal quantity (12.5 litres) | passed | passed | passed | passed | passed |
 
-The only message left is the warning `BR-KSA-98` (simplified invoices should be reported within 24 hours),
-which comes from the fixed sample dates.
+- The SDK checks the QR code and the signature of simplified invoices only.
+- The KSA rules give one warning on the simplified samples, `BR-KSA-98` (report within 24 hours), because the sample
+  dates are fixed.
+- **The SDK's signature check was not part of this run.** It needs Java 11 to 14 (ZATCA's readme says >= 11 and < 15).
+  The run used Java 17, which has no secp256k1 support, so the SDK logs `Curve not supported: secp256k1` and rejects
+  the signature value. Its other signature checks (certificate digest, issuer, serial number, signed properties)
+  passed. The ECDSA signature itself is verified by the unit tests with Node's `crypto`.
 
 To run the check yourself, download the SDK, then:
 
 ```sh
-npm run check:zatca-sdk -- --sdk path/to/zatca-einvoicing-sdk-Java-238-R3.4.9
+npm run check:zatca-sdk -- --sdk path/to/zatca-einvoicing-sdk-Java-238-R3.4.9 --java path/to/java11/bin/java
 ```
 
-The SDK needs **Java 11 to 14**. Newer Java versions cannot verify secp256k1 signatures, so the SDK's signature
-check fails on them. Note that the sample key shipped with SDK 3.4.9 does not match its sample certificate;
-the script detects this and signs with a throwaway self-signed certificate instead.
+The sample key shipped with SDK 3.4.9 does not match its sample certificate. The script detects this and signs with
+a throwaway self-signed certificate instead.
 
 ## Install
 
+fawtara is not on npm yet. Install it from GitHub (it builds itself on install):
+
 ```sh
-npm install fawtara
+npm install github:seifeddineamireche/fawtara
 ```
 
 Node.js 20 or later. ESM only.
