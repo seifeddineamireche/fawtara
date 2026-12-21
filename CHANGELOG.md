@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Packaging: no `prepare` script any more. npm 11 listed it as an install script to approve, and refused to install
+  fawtara straight from git because of it. Install the package attached to each GitHub release instead.
+
 ## 0.2.0
 
 - `createCsr`: certificate signing request for the ZATCA compliance and renewal APIs, with the template name of each

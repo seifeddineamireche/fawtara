@@ -66,10 +66,11 @@ developer portal (sandbox API) with made-up data. Result on 21 December 2026: **
 
 ## Install
 
-fawtara is not on npm yet. Install it from GitHub (it builds itself on install):
+fawtara is not on npm yet. Install the package attached to the
+[latest release](https://github.com/seifeddineamireche/fawtara/releases/latest):
 
 ```sh
-npm install github:seifeddineamireche/fawtara
+npm install https://github.com/seifeddineamireche/fawtara/releases/download/v0.2.0/fawtara-0.2.0.tgz
 ```
 
 Node.js 20 or later. ESM only.
