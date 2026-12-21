@@ -16,24 +16,24 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 ## Checked against the official ZATCA SDK
 
 [`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs six sample invoices with fawtara and runs them
-through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results with SDK **238-R3.4.9**:
+through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results with SDK **238-R3.4.9** on
+Java 11 (Temurin 11.0.33.1): **6 of 6 invoices passed.**
 
-| Sample | Kind | XSD | EN 16931 | KSA | QR | PIH |
-| --- | --- | --- | --- | --- | --- | --- |
-| `simplified-invoice` | Simplified tax invoice (B2C) | passed | passed | passed | passed | passed |
-| `standard-invoice` | Standard tax invoice (B2B) | passed | passed | passed | not checked | passed |
-| `simplified-credit-note` | Credit note for a simplified invoice | passed | passed | passed | passed | passed |
-| `standard-debit-note` | Debit note for a standard invoice | passed | passed | passed | not checked | passed |
-| `simplified-mixed-vat` | Standard rate, zero rated and exempt lines | passed | passed | passed | passed | passed |
-| `simplified-decimal-quantity` | Decimal quantity (12.5 litres) | passed | passed | passed | passed | passed |
+| Sample | Kind | XSD | EN 16931 | KSA | QR | Signature | PIH |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `simplified-invoice` | Simplified tax invoice (B2C) | passed | passed | passed | passed | passed | passed |
+| `standard-invoice` | Standard tax invoice (B2B) | passed | passed | passed | not checked | not checked | passed |
+| `simplified-credit-note` | Credit note for a simplified invoice | passed | passed | passed | passed | passed | passed |
+| `standard-debit-note` | Debit note for a standard invoice | passed | passed | passed | not checked | not checked | passed |
+| `simplified-mixed-vat` | Standard rate, zero rated and exempt lines | passed | passed | passed | passed | passed | passed |
+| `simplified-decimal-quantity` | Decimal quantity (12.5 litres) | passed | passed | passed | passed | passed | passed |
 
 - The SDK checks the QR code and the signature of simplified invoices only.
 - The KSA rules give one warning on the simplified samples, `BR-KSA-98` (report within 24 hours), because the sample
   dates are fixed.
-- **The SDK's signature check was not part of this run.** It needs Java 11 to 14 (ZATCA's readme says >= 11 and < 15).
-  The run used Java 17, which has no secp256k1 support, so the SDK logs `Curve not supported: secp256k1` and rejects
-  the signature value. Its other signature checks (certificate digest, issuer, serial number, signed properties)
-  passed. The ECDSA signature itself is verified by the unit tests with Node's `crypto`.
+- The invoices were signed with a throwaway self-signed test certificate, not one issued by ZATCA (see below).
+- The SDK needs **Java 11 to 14** (ZATCA's readme says >= 11 and < 15). Newer Java versions have no secp256k1
+  support: the SDK then logs `Curve not supported: secp256k1` and rejects every signature value.
 
 To run the check yourself, download the SDK, then:
 
