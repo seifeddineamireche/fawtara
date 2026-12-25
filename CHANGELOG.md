@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
+
+First release on npm. The library itself is the same as in 0.2.0.
 
 - Packaging: no `prepare` script any more. npm 11 listed it as an install script to approve, and refused to install
-  fawtara straight from git because of it. Install the package attached to each GitHub release instead.
+  fawtara straight from git because of it.
 
 ## 0.2.0
 
