@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Discounts and charges on a line and on the whole invoice, as an amount or a percentage, with their reason codes
   (`DISCOUNT_REASONS`, `CHARGE_REASONS`). `computeTotals` returns them as `discounts` and `charges`, in the totals and in
