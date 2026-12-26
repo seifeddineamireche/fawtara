@@ -5,6 +5,7 @@ import { buildInvoice, generateKeyPair, signInvoice } from '../src/invoice.js';
 import { parseCertificate } from '../src/certificate.js';
 import { decodeQr } from '../src/qr.js';
 import { GENESIS_PIH } from '../src/codes.js';
+import type { InvoiceInput } from '../src/types.js';
 import { InvoiceValidationError } from '../src/validate.js';
 import { hashInputFromXml, makeTestSigner, NOW, pick, simplifiedInvoice, standardInvoice, TEST_SERIAL } from './helpers.js';
 
@@ -26,6 +27,16 @@ describe('buildInvoice', () => {
     assert.doesNotMatch(built.xml, /UBLExtensions|cac:Signature|<cbc:ID>QR/);
     // One tax total without subtotals and one with them (BR-KSA-EN16931-08/09).
     assert.equal(built.xml.match(/<cac:TaxTotal>/g)!.length, 2 + 2);
+  });
+
+  it('writes the special transaction types in the transaction code', () => {
+    const name = (input: InvoiceInput) => pick(buildInvoice(input, { now: NOW }).xml, /<cbc:InvoiceTypeCode name="(\d+)">/);
+    assert.equal(name(standardInvoice({ transaction: { thirdParty: true } })), '0110000');
+    assert.equal(name(simplifiedInvoice({ transaction: { nominal: true } })), '0201000');
+    assert.equal(name(standardInvoice({ transaction: { summary: true, export: false } })), '0100010');
+    assert.equal(name(standardInvoice({ transaction: { selfBilled: true, thirdParty: true } })), '0110001');
+    const buyer = { ...standardInvoice().buyer!, vatNumber: undefined, id: { scheme: 'OTH' as const, value: 'US1234' } };
+    assert.equal(name(standardInvoice({ transaction: { export: true }, buyer })), '0100100');
   });
 
   it('returns the hash of its own canonical XML', () => {

@@ -169,3 +169,65 @@ export function pick(xml: string, re: RegExp): string {
   if (!m?.[1]) throw new Error(`Pattern not found: ${re}`);
   return m[1];
 }
+
+/**
+ * Works out the amounts of an invoice again from its XML, with the rules of the EN 16931 and ZATCA schematrons
+ * (floating point numbers included), and throws when one does not match.
+ */
+export function checkAmounts(xml: string): void {
+  const blocks = (source: string, tag: string) => [...source.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]!);
+  const value = (source: string, tag: string): string | undefined => new RegExp(`<${tag}(?: [^>]*)?>([^<]*)<`).exec(source)?.[1];
+  const halalas = (source: string, tag: string) => Math.round(Number(value(source, tag) ?? 0) * 100);
+  const equal = (rule: string, actual: number, expected: number) => {
+    if (actual !== expected) throw new Error(`${rule}: ${actual} is not ${expected}\n${xml}`);
+  };
+  const sum = (list: string[], charge: boolean) =>
+    list.filter((a) => value(a, 'cbc:ChargeIndicator') === String(charge)).reduce((total, a) => total + halalas(a, 'cbc:Amount'), 0);
+  const vatOf = (source: string, tag: string) => {
+    const category = blocks(source, tag)[0]!;
+    return `${value(category, 'cbc:ID')}|${value(category, 'cbc:Percent')}`;
+  };
+
+  const lines = blocks(xml, 'cac:InvoiceLine');
+  const header = xml.slice(0, xml.indexOf('<cac:InvoiceLine>'));
+  const documentLevel = blocks(header, 'cac:AllowanceCharge');
+  const taxable = new Map<string, number>();
+  const add = (key: string, amount: number) => taxable.set(key, (taxable.get(key) ?? 0) + amount);
+
+  for (const line of lines) {
+    const own = blocks(line, 'cac:AllowanceCharge');
+    const net = halalas(line, 'cbc:LineExtensionAmount');
+    const gross = Math.round(Number(value(line, 'cbc:InvoicedQuantity')) * halalas(line, 'cbc:PriceAmount'));
+    equal('BR-KSA-EN16931-11', net, gross + sum(own, true) - sum(own, false));
+    equal('BR-KSA-51', halalas(line, 'cbc:RoundingAmount'), net + halalas(blocks(line, 'cac:TaxTotal')[0]!, 'cbc:TaxAmount'));
+    add(vatOf(line, 'cac:ClassifiedTaxCategory'), net);
+  }
+  for (const a of documentLevel) {
+    add(vatOf(a, 'cac:TaxCategory'), (value(a, 'cbc:ChargeIndicator') === 'true' ? 1 : -1) * halalas(a, 'cbc:Amount'));
+  }
+  for (const a of [...documentLevel, ...lines.flatMap((line) => blocks(line, 'cac:AllowanceCharge'))]) {
+    const [percent, base] = [value(a, 'cbc:MultiplierFactorNumeric'), value(a, 'cbc:BaseAmount')];
+    equal('BR-KSA-EN16931-04/05', Number(percent === undefined), Number(base === undefined));
+    if (percent === undefined || base === undefined) continue;
+    equal('BR-KSA-EN16931-03', halalas(a, 'cbc:Amount'), Math.floor(((Number(base) * Number(percent)) / 100) * 100 + 0.5));
+  }
+
+  const subtotals = blocks(header, 'cac:TaxSubtotal');
+  equal('BR-CO-18', subtotals.length, taxable.size);
+  for (const subtotal of subtotals) {
+    const amount = halalas(subtotal, 'cbc:TaxableAmount');
+    equal('BR-S-08', amount, taxable.get(vatOf(subtotal, 'cac:TaxCategory')) ?? NaN);
+    const rate = Math.round(Number(value(subtotal, 'cbc:Percent')));
+    equal('BR-CO-17', halalas(subtotal, 'cbc:TaxAmount'), Math.floor((amount * rate + 50) / 100));
+  }
+
+  const totals = blocks(header, 'cac:LegalMonetaryTotal')[0]!;
+  const vat = subtotals.reduce((total, s) => total + halalas(s, 'cbc:TaxAmount'), 0);
+  equal('BR-CO-14', halalas(blocks(header, 'cac:TaxTotal')[0]!, 'cbc:TaxAmount'), vat);
+  equal('BR-CO-10', halalas(totals, 'cbc:LineExtensionAmount'), lines.reduce((total, l) => total + halalas(l, 'cbc:LineExtensionAmount'), 0));
+  equal('BR-CO-11', halalas(totals, 'cbc:AllowanceTotalAmount'), sum(documentLevel, false));
+  equal('BR-CO-12', halalas(totals, 'cbc:ChargeTotalAmount'), sum(documentLevel, true));
+  equal('BR-CO-13', halalas(totals, 'cbc:TaxExclusiveAmount'), [...taxable.values()].reduce((total, x) => total + x, 0));
+  equal('BR-CO-15', halalas(totals, 'cbc:TaxInclusiveAmount'), halalas(totals, 'cbc:TaxExclusiveAmount') + vat);
+  equal('BR-CO-16', halalas(totals, 'cbc:PayableAmount'), halalas(totals, 'cbc:TaxInclusiveAmount'));
+}

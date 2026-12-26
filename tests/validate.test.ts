@@ -43,6 +43,23 @@ describe('validateInvoice', () => {
     assert.ok(codes(noId).includes('FAWTARA-BUYER-ID'));
   });
 
+  it('checks the special transaction types', () => {
+    const exported = standardInvoice({ transaction: { export: true } });
+    assert.deepEqual(codes(exported), ['BR-KSA-46']);
+    delete exported.buyer!.vatNumber;
+    exported.buyer!.id = { scheme: 'OTH', value: 'US1234' };
+    assert.deepEqual(codes(exported), []);
+    assert.deepEqual(codes({ ...exported, transaction: { export: true, selfBilled: true } }), ['BR-KSA-07']);
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { selfBilled: true } })), ['BR-KSA-31']);
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { summary: true } })), ['BR-KSA-71', 'BR-KSA-72']);
+    const month = { buyer: { name: 'شركة المشتري' }, supplyDate: '2026-12-01', supplyEndDate: '2026-12-20' };
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { summary: true }, ...month })), []);
+    // A misspelled type must not be ignored: the invoice would say something else.
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { exports: true } as never })), ['BR-KSA-06']);
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { nominal: 'yes' } as never })), ['BR-KSA-06']);
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: 'export' as never })), ['BR-KSA-06']);
+  });
+
   it('checks the buyer postal code when the buyer is in Saudi Arabia', () => {
     const input = standardInvoice();
     input.buyer!.address!.postalCode = '123';
@@ -78,6 +95,9 @@ describe('validateInvoice', () => {
     assert.ok(codes(simplifiedInvoice({ lines: [{ name: 'x', quantity: '1.5', unitPrice: '10.33' }] })).includes('BR-KSA-EN16931-11'));
     assert.ok(codes(simplifiedInvoice({ lines: [{ name: 'x', quantity: 1, unitPrice: 1, vatRate: 101 }] })).includes('BR-KSA-DEC-02'));
     assert.ok(codes(simplifiedInvoice({ lines: [{ name: 'x', quantity: 1, unitPrice: 1, vatRate: 0 }] })).includes('BR-S-05'));
+    // ZATCA has two standard rates.
+    assert.deepEqual(codes(simplifiedInvoice({ lines: [{ name: 'x', quantity: 1, unitPrice: 1, vatRate: 10 }] })), ['BR-KSA-84']);
+    assert.deepEqual(codes(simplifiedInvoice({ lines: [{ name: 'x', quantity: 1, unitPrice: 1, vatRate: 5 }] })), []);
   });
 
   it('checks exemption reasons', () => {
@@ -123,8 +143,8 @@ describe('computeTotals', () => {
   it('rounds line VAT half up and sums the breakdown per category', () => {
     const totals = computeTotals(simplifiedInvoice(), { now: NOW });
     assert.deepEqual(totals.lines, [
-      { net: '3500.00', vat: '525.00', total: '4025.00' },
-      { net: '136.50', vat: '20.48', total: '156.98' },
+      { discounts: '0.00', charges: '0.00', net: '3500.00', vat: '525.00', total: '4025.00' },
+      { discounts: '0.00', charges: '0.00', net: '136.50', vat: '20.48', total: '156.98' },
     ]);
     // Document VAT is computed on the category total: 3636.50 * 15% = 545.475 -> 545.48
     assert.equal(totals.lineExtension, '3636.50');

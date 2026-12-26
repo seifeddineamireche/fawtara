@@ -98,6 +98,12 @@ const sdkCases = [
   'standard-debit-note',
   'simplified-mixed-vat',
   'simplified-decimal-quantity',
+  'simplified-discounts',
+  'simplified-discount-mixed-vat',
+  'simplified-taxed-delivery',
+  'standard-charge-percent',
+  'standard-export',
+  'simplified-summary',
 ];
 const cases = Object.fromEntries(sdkCases.map((name) => [name, { ...base, ...samples[name] }]));
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Discounts and charges on a line and on the whole invoice, as an amount or a percentage, with their reason codes
+  (`DISCOUNT_REASONS`, `CHARGE_REASONS`). `computeTotals` returns them as `discounts` and `charges`, in the totals and in
+  each line. The XML of invoices without them does not change.
+- `transaction`: export, summary, nominal, third party and self-billed invoices.
+- A standard VAT rate other than 15 or 5 is refused (`BR-KSA-84`). ZATCA rejects such invoices.
+
 ## 0.2.1
 
 First release on npm. The library itself is the same as in 0.2.0.

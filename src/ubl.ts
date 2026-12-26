@@ -1,7 +1,7 @@
-import { DOCUMENT_TYPE_CODES, TRANSACTION_CODES } from './codes.js';
+import { DOCUMENT_TYPE_CODES, transactionCode } from './codes.js';
 import { formatScaled, formatScaledMinimal, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE } from './decimal.js';
-import type { Address, InvoiceInput } from './types.js';
-import type { Analysis } from './validate.js';
+import type { Address, InvoiceInput, VatCategory } from './types.js';
+import type { Adjustment, Analysis } from './validate.js';
 import { el, text, type XmlElement, type XmlNode } from './xml.js';
 
 export const NS = {
@@ -81,6 +81,23 @@ function customerParty(input: InvoiceInput): XmlElement {
   );
 }
 
+/** Discount or charge of a line, or of the whole invoice when `vat` is given. */
+function allowanceCharge(a: Adjustment, vat?: { category: VatCategory; rate: bigint }): XmlElement {
+  return el(
+    'cac:AllowanceCharge',
+    null,
+    text('cbc:ChargeIndicator', String(a.charge)),
+    optional('cbc:AllowanceChargeReasonCode', a.reasonCode),
+    text('cbc:AllowanceChargeReason', a.reason),
+    a.percentage ? text('cbc:MultiplierFactorNumeric', formatScaled(a.percentage.percent, RATE_SCALE)) : null,
+    amount('cbc:Amount', a.amount),
+    a.percentage ? amount('cbc:BaseAmount', a.percentage.base) : null,
+    vat
+      ? el('cac:TaxCategory', null, text('cbc:ID', vat.category), text('cbc:Percent', formatScaled(vat.rate, RATE_SCALE)), vatScheme())
+      : null,
+  );
+}
+
 /**
  * Builds the UBL 2.1 invoice tree. When `slots` is given, the signature block, the QR reference and
  * the cac:Signature element are placed where ZATCA expects them.
@@ -99,7 +116,7 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
     text('cbc:UUID', uuid),
     text('cbc:IssueDate', input.issueDate),
     text('cbc:IssueTime', input.issueTime),
-    text('cbc:InvoiceTypeCode', DOCUMENT_TYPE_CODES[type], { name: TRANSACTION_CODES[input.kind] }),
+    text('cbc:InvoiceTypeCode', DOCUMENT_TYPE_CODES[type], { name: transactionCode(input.kind, input.transaction) }),
     optional('cbc:Note', input.note),
     text('cbc:DocumentCurrencyCode', CURRENCY),
     text('cbc:TaxCurrencyCode', CURRENCY),
@@ -128,6 +145,7 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
           isNote ? optional('cbc:InstructionNote', input.noteReason) : null,
         )
       : null,
+    ...a.adjustments.map((adjustment) => allowanceCharge(adjustment, adjustment)),
     el('cac:TaxTotal', null, amount('cbc:TaxAmount', a.vat)),
     el(
       'cac:TaxTotal',
@@ -155,9 +173,11 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
       'cac:LegalMonetaryTotal',
       null,
       amount('cbc:LineExtensionAmount', a.lineExtension),
-      amount('cbc:TaxExclusiveAmount', a.lineExtension),
-      amount('cbc:TaxInclusiveAmount', a.lineExtension + a.vat),
-      amount('cbc:PayableAmount', a.lineExtension + a.vat),
+      amount('cbc:TaxExclusiveAmount', a.taxExclusive),
+      amount('cbc:TaxInclusiveAmount', a.taxExclusive + a.vat),
+      a.adjustments.some((x) => !x.charge) ? amount('cbc:AllowanceTotalAmount', a.discounts) : null,
+      a.adjustments.some((x) => x.charge) ? amount('cbc:ChargeTotalAmount', a.charges) : null,
+      amount('cbc:PayableAmount', a.taxExclusive + a.vat),
     ),
     ...a.lines.map((line, i) =>
       el(
@@ -166,6 +186,7 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
         text('cbc:ID', String(i + 1)),
         text('cbc:InvoicedQuantity', formatScaledMinimal(line.quantity, QUANTITY_SCALE), { unitCode: line.unitCode }),
         amount('cbc:LineExtensionAmount', line.net),
+        ...line.adjustments.map((adjustment) => allowanceCharge(adjustment)),
         el('cac:TaxTotal', null, amount('cbc:TaxAmount', line.vat), amount('cbc:RoundingAmount', line.total)),
         el(
           'cac:Item',

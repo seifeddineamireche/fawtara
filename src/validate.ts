@@ -1,19 +1,41 @@
 import {
   BUYER_ID_SCHEMES,
+  CHARGE_REASONS,
+  DISCOUNT_REASONS,
   EXEMPTION_REASONS,
   PAYMENT_MEANS_CODES,
   SELLER_ID_SCHEMES,
+  TRANSACTION_TYPES,
 } from './codes.js';
 import { divRoundHalfUp, formatScaled, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE, toScaled } from './decimal.js';
 import type {
   Address,
+  ChargeInput,
+  DiscountInput,
   InvoiceInput,
   InvoiceTotals,
   ValidateOptions,
   ValidationIssue,
   ValidationResult,
   VatCategory,
+  VatSelection,
 } from './types.js';
+
+/** A discount or a charge with its amount worked out. */
+export interface Adjustment {
+  charge: boolean;
+  amount: bigint;
+  /** Left out when ZATCA's own formula would give another amount: see `zatcaPercentage`. */
+  percentage?: { percent: bigint; base: bigint };
+  reasonCode?: string;
+  reason: string;
+}
+
+/** A discount or a charge on the whole invoice. */
+export interface InvoiceAdjustment extends Adjustment {
+  category: VatCategory;
+  rate: bigint;
+}
 
 export interface NormalizedLine {
   name: string;
@@ -24,6 +46,7 @@ export interface NormalizedLine {
   rate: bigint;
   exemptionReasonCode?: string;
   exemptionReason?: string;
+  adjustments: Adjustment[];
   net: bigint;
   vat: bigint;
   total: bigint;
@@ -41,8 +64,12 @@ export interface NormalizedBreakdown {
 export interface Analysis {
   issues: ValidationIssue[];
   lines: NormalizedLine[];
+  adjustments: InvoiceAdjustment[];
   breakdown: NormalizedBreakdown[];
   lineExtension: bigint;
+  discounts: bigint;
+  charges: bigint;
+  taxExclusive: bigint;
   vat: bigint;
 }
 
@@ -58,6 +85,10 @@ const UNIT_CODE = /^[A-Z0-9]{1,3}$/;
 // Characters that are not allowed in XML 1.0 documents.
 const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
 const HUNDRED_PERCENT = 100n * 10n ** BigInt(RATE_SCALE);
+const VAT_CATEGORIES: readonly VatCategory[] = ['S', 'Z', 'E', 'O'];
+const DEFAULT_STANDARD_RATE = 1500n;
+const STANDARD_RATES: readonly bigint[] = [DEFAULT_STANDARD_RATE, 500n];
+const MAX_REASON_LENGTH = 1000;
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 function isValidDate(value: unknown): value is string {
@@ -203,6 +234,37 @@ function checkBuyer(c: IssueCollector, input: InvoiceInput): void {
   }
 }
 
+function checkTransactionTypes(c: IssueCollector, input: InvoiceInput): void {
+  const types = input.transaction;
+  if (types === undefined) return;
+  if (!types || typeof types !== 'object') {
+    c.add('BR-KSA-06', 'transaction', 'Transaction types must be an object such as { export: true }.');
+    return;
+  }
+  for (const [name, value] of Object.entries(types)) {
+    if (!(TRANSACTION_TYPES as readonly string[]).includes(name)) {
+      c.add('BR-KSA-06', `transaction.${name}`, `Transaction types are ${TRANSACTION_TYPES.join(', ')}.`);
+    } else if (value !== undefined && typeof value !== 'boolean') {
+      c.add('BR-KSA-06', `transaction.${name}`, 'A transaction type must be true or false.');
+    }
+  }
+  if (types.selfBilled && input.kind === 'simplified') {
+    c.add('BR-KSA-31', 'transaction.selfBilled', 'Simplified invoices cannot be self-billed.');
+  }
+  if (types.selfBilled && types.export) {
+    c.add('BR-KSA-07', 'transaction.selfBilled', 'Export invoices cannot be self-billed.');
+  }
+  if (types.export && input.buyer?.vatNumber) {
+    c.add('BR-KSA-46', 'buyer.vatNumber', 'Export invoices must not have a buyer VAT number. Use buyer.id instead.');
+  }
+  if (types.summary && input.kind === 'simplified') {
+    if (!input.buyer?.name) c.add('BR-KSA-71', 'buyer.name', 'Simplified summary invoices need the buyer name.');
+    if (input.supplyDate === undefined || input.supplyEndDate === undefined) {
+      c.add('BR-KSA-72', 'supplyDate', 'Simplified summary invoices need the supply date and the supply end date.');
+    }
+  }
+}
+
 function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOptions): void {
   if (input.kind !== 'standard' && input.kind !== 'simplified') {
     c.add('BR-KSA-06', 'kind', 'Invoice kind must be "standard" or "simplified".');
@@ -233,6 +295,7 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
     c.add('FAWTARA-CURRENCY', 'currency', 'Only SAR invoices are supported in this version.');
   }
   c.text(input.note, 'note', false, 'BR-KSA-F-01', 'Note');
+  checkTransactionTypes(c, input);
 
   if (input.supplyDate !== undefined && !isValidDate(input.supplyDate)) {
     c.add('BR-KSA-F-01', 'supplyDate', 'Supply date must be a valid date formatted YYYY-MM-DD.');
@@ -264,6 +327,127 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
   }
 }
 
+/** ZATCA rule ids for the discounts and charges of a line and of the whole invoice. */
+const ADJUSTMENT_RULES = {
+  line: {
+    discount: { amount: 'BR-41', decimals: 'BR-DEC-24', code: 'BR-CL-19', length: 'BR-KSA-F-06-C36' },
+    charge: { amount: 'BR-43', decimals: 'BR-DEC-27', code: 'BR-KSA-20', length: 'BR-KSA-F-06-C34' },
+  },
+  invoice: {
+    discount: { amount: 'BR-31', decimals: 'BR-DEC-01', code: 'BR-CL-19', length: 'BR-KSA-F-06-C35' },
+    charge: { amount: 'BR-36', decimals: 'BR-DEC-05', code: 'BR-KSA-19', length: 'BR-KSA-F-06-C33' },
+  },
+} as const;
+
+/** A checked discount or charge. It has an amount or a percentage, and neither when there was an issue. */
+interface ParsedAdjustment {
+  charge: boolean;
+  path: string;
+  /** VAT category and rate as given, for the discounts and charges on the whole invoice. */
+  selection: VatSelection;
+  amount?: bigint;
+  percent?: bigint;
+  reasonCode?: string;
+  reason: string;
+}
+
+function parseAdjustment(
+  c: IssueCollector,
+  input: (DiscountInput | ChargeInput) & VatSelection,
+  path: string,
+  level: 'line' | 'invoice',
+  charge: boolean,
+): ParsedAdjustment {
+  const label = charge ? 'Charge' : 'Discount';
+  const rules = ADJUSTMENT_RULES[level][charge ? 'charge' : 'discount'];
+  const parsed: ParsedAdjustment = { charge, path, selection: input ?? {}, reason: label };
+  if (!input || typeof input !== 'object') {
+    c.add(rules.amount, path, `${label} must be an object with an amount or a percentage.`);
+    return parsed;
+  }
+  if ((input.amount === undefined) === (input.percent === undefined)) {
+    c.add(rules.amount, path, `${label} needs either an amount or a percentage${input.amount === undefined ? '' : ', not both'}.`);
+  } else if (input.amount !== undefined) {
+    const amount = toScaled(input.amount, MONEY_SCALE);
+    if (amount === null) {
+      c.add(rules.decimals, `${path}.amount`, `${label} amount must be a non-negative number with at most 2 decimals.`);
+    } else {
+      parsed.amount = amount;
+    }
+  } else {
+    const percent = toScaled(input.percent, RATE_SCALE);
+    if (percent === null || percent > HUNDRED_PERCENT) {
+      c.add('BR-KSA-DEC-01', `${path}.percent`, `${label} percentage must be between 0 and 100 with at most 2 decimals.`);
+    } else {
+      parsed.percent = percent;
+    }
+  }
+
+  const names = charge ? CHARGE_REASONS : DISCOUNT_REASONS;
+  if (input.reasonCode === undefined) {
+    if (charge) c.add(rules.code, `${path}.reasonCode`, 'Charges need a reason code, for example "DL" for delivery.');
+  } else if (typeof input.reasonCode !== 'string' || !Object.hasOwn(names, input.reasonCode)) {
+    c.add(
+      charge ? 'BR-KSA-CL-06' : rules.code,
+      `${path}.reasonCode`,
+      charge
+        ? 'Charge reason code must be a UNTDID 7161 code that ZATCA accepts. CHARGE_REASONS lists them.'
+        : 'Discount reason code must be a UNTDID 5189 code. DISCOUNT_REASONS lists them.',
+    );
+  } else {
+    parsed.reasonCode = input.reasonCode;
+    parsed.reason = names[input.reasonCode]!;
+  }
+  if (c.text(input.reason, `${path}.reason`, false, rules.length, `${label} reason`)) {
+    parsed.reason = input.reason.trim();
+    if (parsed.reason.length > MAX_REASON_LENGTH) {
+      c.add(rules.length, `${path}.reason`, `${label} reason must be at most ${MAX_REASON_LENGTH} characters.`);
+    }
+  }
+  return parsed;
+}
+
+function parseAdjustments(
+  c: IssueCollector,
+  owner: { discounts?: DiscountInput[]; charges?: ChargeInput[] },
+  prefix: string,
+  level: 'line' | 'invoice',
+): ParsedAdjustment[] {
+  return (['discounts', 'charges'] as const).flatMap((key) => {
+    const list = owner[key];
+    if (list === undefined) return [];
+    if (!Array.isArray(list)) {
+      c.add('FAWTARA-TYPE', `${prefix}${key}`, `${key === 'charges' ? 'Charges' : 'Discounts'} must be an array.`);
+      return [];
+    }
+    return list.map((item, i) => parseAdjustment(c, item, `${prefix}${key}[${i}]`, level, key === 'charges'));
+  });
+}
+
+/**
+ * The percentage and its base, or undefined when they would make ZATCA warn about a correct amount.
+ *
+ * Rule BR-KSA-EN16931-03 works the amount out again with floating point numbers. For some amounts that end in half a
+ * halala it gets one halala less: 5% of 2.90 is 0.145, so 0.15, but the rule gets 0.14. Both fields are optional, so
+ * such a discount or charge is written as an amount only.
+ */
+function zatcaPercentage(amount: bigint, percent: bigint, base: bigint): Adjustment['percentage'] {
+  const [p, b] = [Number(formatScaled(percent, RATE_SCALE)), Number(formatScaled(base, MONEY_SCALE))];
+  const expected = Math.floor(((b * p) / 100) * 100 + 0.5);
+  return expected === Number(amount) ? { percent, base } : undefined;
+}
+
+function resolveAdjustment(parsed: ParsedAdjustment, base: bigint): Adjustment {
+  const { charge, reasonCode, reason, percent } = parsed;
+  if (percent === undefined) return { charge, reasonCode, reason, amount: parsed.amount ?? 0n };
+  const amount = divRoundHalfUp(base * percent, HUNDRED_PERCENT);
+  return { charge, reasonCode, reason, amount, percentage: zatcaPercentage(amount, percent, base) };
+}
+
+function sumAdjustments(adjustments: Adjustment[], charge: boolean): bigint {
+  return adjustments.reduce((sum, a) => (a.charge === charge ? sum + a.amount : sum), 0n);
+}
+
 function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] {
   const lines: NormalizedLine[] = [];
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
@@ -286,7 +470,7 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
       c.add('BR-KSA-DEC-05', `${path}.unitPrice`, 'Unit price must be a non-negative number with at most 2 decimals.');
     }
     const category = line.vatCategory ?? 'S';
-    if (!['S', 'Z', 'E', 'O'].includes(category)) {
+    if (!VAT_CATEGORIES.includes(category)) {
       c.add('BR-CL-18', `${path}.vatCategory`, 'VAT category must be S, Z, E or O.');
     }
     const rate = toScaled(line.vatRate ?? (category === 'S' ? 15 : 0), RATE_SCALE);
@@ -296,7 +480,10 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
       c.add('BR-S-05', `${path}.vatRate`, 'Category S needs a VAT rate above zero.');
     } else if (category !== 'S' && rate !== 0n) {
       c.add(`BR-${category}-05`, `${path}.vatRate`, `Category ${category} must have a VAT rate of 0.`);
+    } else if (category === 'S' && !STANDARD_RATES.includes(rate)) {
+      c.add('BR-KSA-84', `${path}.vatRate`, 'The VAT rate of category S must be 15 or 5.');
     }
+    const parsedAdjustments = parseAdjustments(c, line, `${path}.`, 'line');
 
     let exemptionReasonCode: string | undefined;
     let exemptionReason: string | undefined;
@@ -330,7 +517,10 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
       if (product % factor !== 0n) {
         c.add('BR-KSA-EN16931-11', path, 'Quantity × unit price must give an amount with at most 2 decimals.');
       }
-      const net = product / factor;
+      const gross = product / factor;
+      const adjustments = parsedAdjustments.map((parsed) => resolveAdjustment(parsed, gross));
+      const net = gross - sumAdjustments(adjustments, false) + sumAdjustments(adjustments, true);
+      if (net < 0n) c.add('BR-KSA-F-04', `${path}.discounts`, 'The discounts are larger than the amount of the line.');
       const vat = divRoundHalfUp(net * rate, HUNDRED_PERCENT);
       lines.push({
         name: line.name,
@@ -341,6 +531,7 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
         rate,
         exemptionReasonCode,
         exemptionReason,
+        adjustments,
         net,
         vat,
         total: net + vat,
@@ -350,7 +541,75 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
   return lines;
 }
 
-function buildBreakdown(c: IssueCollector, input: InvoiceInput, lines: NormalizedLine[]): NormalizedBreakdown[] {
+/**
+ * Works out the discounts and charges on the whole invoice and moves their amounts into the VAT breakdown. A charge
+ * can add a standard rate group, for example a taxed delivery of zero rated goods.
+ */
+function analyzeInvoiceAdjustments(
+  c: IssueCollector,
+  input: InvoiceInput,
+  linesValid: boolean,
+  breakdown: NormalizedBreakdown[],
+): InvoiceAdjustment[] {
+  const adjustments: InvoiceAdjustment[] = [];
+  // Percentages are taken from the lines only, so the order of the discounts and charges does not matter.
+  const lineGroups = breakdown.map((group) => ({ group, base: group.taxable }));
+  for (const parsed of parseAdjustments(c, input, '', 'invoice')) {
+    const { charge, path, selection } = parsed;
+    const label = charge ? 'charge' : 'discount';
+    const category = selection.vatCategory;
+    if (category !== undefined && !VAT_CATEGORIES.includes(category)) {
+      c.add('BR-CL-18', `${path}.vatCategory`, 'VAT category must be S, Z, E or O.');
+      continue;
+    }
+    const rate = selection.vatRate === undefined ? undefined : toScaled(selection.vatRate, RATE_SCALE);
+    if (rate === null || (rate !== undefined && rate > HUNDRED_PERCENT)) {
+      c.add('BR-KSA-DEC-02', `${path}.vatRate`, 'VAT rate must be between 0 and 100 with at most 2 decimals.');
+      continue;
+    }
+    // The breakdown of lines with issues is wrong: do not add issues that only follow from them.
+    if (!linesValid) continue;
+    if (parsed.amount === undefined && parsed.percent === undefined) continue;
+
+    const selected = lineGroups.filter(
+      ({ group }) => (category === undefined || group.category === category) && (rate === undefined || group.rate === rate),
+    );
+    if (selected.length > 1 && parsed.percent === undefined) {
+      c.add(
+        charge ? 'BR-37' : 'BR-32',
+        path,
+        `The lines have different VAT categories or rates. Say which of them this ${label} belongs to with vatCategory and vatRate.`,
+      );
+      continue;
+    }
+    if (selected.length === 0) {
+      const newRate = rate ?? DEFAULT_STANDARD_RATE;
+      if (!charge || parsed.percent !== undefined || (category ?? 'S') !== 'S' || !STANDARD_RATES.includes(newRate)) {
+        c.add(charge ? 'BR-37' : 'BR-32', path, `No line has the VAT category and rate of this ${label}.`);
+        continue;
+      }
+      let group = breakdown.find((g) => g.category === 'S' && g.rate === newRate);
+      if (!group) breakdown.push((group = { category: 'S', rate: newRate, taxable: 0n, tax: 0n }));
+      selected.push({ group, base: 0n });
+    }
+    for (const { group, base } of selected) {
+      const adjustment = resolveAdjustment(parsed, base);
+      group.taxable += charge ? adjustment.amount : -adjustment.amount;
+      adjustments.push({ ...adjustment, category: group.category, rate: group.rate });
+    }
+  }
+  if (linesValid && breakdown.some((group) => group.taxable < 0n)) {
+    c.add('BR-KSA-F-04', 'discounts', 'The discounts are larger than the amount of the lines they belong to.');
+  }
+  return adjustments;
+}
+
+function buildBreakdown(
+  c: IssueCollector,
+  input: InvoiceInput,
+  lines: NormalizedLine[],
+  linesValid: boolean,
+): { breakdown: NormalizedBreakdown[]; adjustments: InvoiceAdjustment[] } {
   const groups = new Map<string, NormalizedBreakdown>();
   for (const line of lines) {
     const key = `${line.category}|${line.rate}`;
@@ -371,11 +630,12 @@ function buildBreakdown(c: IssueCollector, input: InvoiceInput, lines: Normalize
       }
     }
   }
-  const categories = new Set(lines.map((l) => l.category));
+  const breakdown = [...groups.values()];
+  const adjustments = analyzeInvoiceAdjustments(c, input, linesValid, breakdown);
+  const categories = new Set(breakdown.map((group) => group.category));
   if (categories.has('O') && categories.size > 1) {
     c.add('BR-O-11', 'lines', 'An invoice with out of scope (O) lines cannot contain other VAT categories.');
   }
-  const breakdown = [...groups.values()];
   for (const group of breakdown) group.tax = divRoundHalfUp(group.taxable * group.rate, HUNDRED_PERCENT);
 
   const reasons = new Set(breakdown.map((b) => b.exemptionReasonCode).filter(Boolean));
@@ -387,23 +647,38 @@ function buildBreakdown(c: IssueCollector, input: InvoiceInput, lines: Normalize
       c.add('BR-KSA-25', 'buyer.name', 'Private education or healthcare to citizens needs the buyer name.');
     }
   }
-  return breakdown;
+  return { breakdown, adjustments };
 }
 
 export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {}): Analysis {
   const c = new IssueCollector();
   if (!input || typeof input !== 'object') {
     c.add('FAWTARA-INPUT', '', 'Invoice input must be an object.');
-    return { issues: c.issues, lines: [], breakdown: [], lineExtension: 0n, vat: 0n };
+    return {
+      issues: c.issues,
+      lines: [],
+      adjustments: [],
+      breakdown: [],
+      lineExtension: 0n,
+      discounts: 0n,
+      charges: 0n,
+      taxExclusive: 0n,
+      vat: 0n,
+    };
   }
   checkHeader(c, input, options);
   checkSeller(c, input);
   checkBuyer(c, input);
+  const issuesBeforeLines = c.issues.length;
   const lines = analyzeLines(c, input);
-  const breakdown = buildBreakdown(c, input, lines);
+  const linesValid = c.issues.length === issuesBeforeLines;
+  const { breakdown, adjustments } = buildBreakdown(c, input, lines, linesValid);
   const lineExtension = lines.reduce((sum, l) => sum + l.net, 0n);
+  const discounts = sumAdjustments(adjustments, false);
+  const charges = sumAdjustments(adjustments, true);
+  const taxExclusive = lineExtension - discounts + charges;
   const vat = breakdown.reduce((sum, b) => sum + b.tax, 0n);
-  return { issues: c.issues, lines, breakdown, lineExtension, vat };
+  return { issues: c.issues, lines, adjustments, breakdown, lineExtension, discounts, charges, taxExclusive, vat };
 }
 
 /** Checks an invoice against the ZATCA rules this library knows about, without building it. */
@@ -414,14 +689,22 @@ export function validateInvoice(input: InvoiceInput, options: ValidateOptions = 
 
 export function totalsFromAnalysis(a: Analysis): InvoiceTotals {
   const money = (v: bigint) => formatScaled(v, MONEY_SCALE);
-  const taxInclusive = a.lineExtension + a.vat;
+  const taxInclusive = a.taxExclusive + a.vat;
   return {
     lineExtension: money(a.lineExtension),
-    taxExclusive: money(a.lineExtension),
+    discounts: money(a.discounts),
+    charges: money(a.charges),
+    taxExclusive: money(a.taxExclusive),
     vat: money(a.vat),
     taxInclusive: money(taxInclusive),
     payable: money(taxInclusive),
-    lines: a.lines.map((l) => ({ net: money(l.net), vat: money(l.vat), total: money(l.total) })),
+    lines: a.lines.map((l) => ({
+      discounts: money(sumAdjustments(l.adjustments, false)),
+      charges: money(sumAdjustments(l.adjustments, true)),
+      net: money(l.net),
+      vat: money(l.vat),
+      total: money(l.total),
+    })),
     breakdown: a.breakdown.map((b) => ({
       category: b.category,
       rate: formatScaled(b.rate, RATE_SCALE),

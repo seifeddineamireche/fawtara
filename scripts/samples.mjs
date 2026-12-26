@@ -99,4 +99,63 @@ export const samples = {
     number: 'SME-0003',
     lines: [{ name: 'وقود (لتر)', quantity: '12.5', unitPrice: '2.18', unitCode: 'LTR' }],
   },
+  'simplified-discounts': {
+    kind: 'simplified',
+    number: 'SME-0004',
+    lines: [
+      { name: 'حاسوب محمول', quantity: 1, unitPrice: '3500.00', discounts: [{ percent: 10, reason: 'عرض نهاية العام' }] },
+      { name: 'فأرة لاسلكية', quantity: 3, unitPrice: '45.50', charges: [{ amount: '4.00', reasonCode: 'PC', reason: 'تغليف هدية' }] },
+      // 5% of 2.90 ends in half a halala.
+      { name: 'قلم', quantity: 1, unitPrice: '2.90', discounts: [{ percent: 5 }] },
+    ],
+    discounts: [{ amount: '50.00', reasonCode: '95', reason: 'قسيمة خصم' }],
+    charges: [{ amount: '25.00', reasonCode: 'DL', reason: 'توصيل' }],
+  },
+  'simplified-discount-mixed-vat': {
+    kind: 'simplified',
+    number: 'SME-0005',
+    lines: [
+      { name: 'دواء', quantity: 4, unitPrice: '12.25', vatCategory: 'Z', exemptionReasonCode: 'VATEX-SA-35' },
+      { name: 'فرشاة أسنان', quantity: 2, unitPrice: '9.95' },
+    ],
+    discounts: [{ percent: '7.5', reason: 'خصم العملاء الدائمين' }],
+  },
+  'simplified-taxed-delivery': {
+    kind: 'simplified',
+    number: 'SME-0006',
+    lines: [{ name: 'دواء', quantity: 4, unitPrice: '12.25', vatCategory: 'Z', exemptionReasonCode: 'VATEX-SA-35' }],
+    charges: [{ amount: '15.00', reasonCode: 'DL', reason: 'توصيل', vatCategory: 'S' }],
+  },
+  'standard-charge-percent': {
+    kind: 'standard',
+    number: 'STD-0002',
+    buyer: businessBuyer,
+    supplyDate: '2026-12-20',
+    paymentMeansCode: '30',
+    lines: goods,
+    discounts: [{ percent: 5, reasonCode: '64' }],
+    charges: [{ percent: '2.5', reasonCode: 'SAA' }],
+  },
+  'standard-export': {
+    kind: 'standard',
+    number: 'STD-0003',
+    transaction: { export: true },
+    buyer: {
+      name: 'Example Trading Ltd',
+      id: { scheme: 'OTH', value: 'GB123456789' },
+      address: { street: '1 Example Street', city: 'London', postalCode: 'EC1A 1BB', countryCode: 'GB' },
+    },
+    supplyDate: '2026-12-20',
+    paymentMeansCode: '42',
+    lines: [{ name: 'تمور', quantity: 100, unitPrice: '18.00', vatCategory: 'Z', exemptionReasonCode: 'VATEX-SA-32' }],
+  },
+  'simplified-summary': {
+    kind: 'simplified',
+    number: 'SME-0007',
+    transaction: { summary: true },
+    buyer: { name: 'شركة المشتري المحدودة' },
+    supplyDate: '2026-12-01',
+    supplyEndDate: '2026-12-20',
+    lines: goods,
+  },
 };

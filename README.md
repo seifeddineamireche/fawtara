@@ -152,6 +152,48 @@ const invoice = signInvoice(
 
 Credit and debit notes also need `billingReference` (the original invoice number) and `noteReason`.
 
+## Discounts and charges
+
+A line and the whole invoice can have `discounts` and `charges`, each with an `amount` or a `percent`:
+
+```ts
+const input = {
+  // ...
+  lines: [
+    { name: 'حاسوب محمول', quantity: 1, unitPrice: '3500.00', discounts: [{ percent: 10, reason: 'عرض نهاية العام' }] },
+    { name: 'فأرة لاسلكية', quantity: 3, unitPrice: '45.50' },
+  ],
+  discounts: [{ amount: '50.00', reason: 'قسيمة خصم' }],
+  charges: [{ amount: '25.00', reasonCode: 'DL', reason: 'توصيل' }],
+};
+computeTotals(input).payable; // '3750.73'
+```
+
+- Amounts are without VAT, and VAT is worked out on the price after them.
+- A percentage of a line is taken from quantity × unit price. A percentage of the invoice is taken from the sum of the
+  lines. Percentages are not taken from each other: 10% and 5% are 15% together.
+- ZATCA asks for a `reasonCode` on charges, such as `DL` (delivery) or `PC` (packing). `CHARGE_REASONS` lists the codes,
+  and `DISCOUNT_REASONS` those for discounts, where the code is optional.
+- When the lines have different VAT categories or rates, a `percent` applies to each of them. An `amount` has to say where
+  it belongs, with `vatCategory` and, when needed, `vatRate`. A charge can also be standard rated when no line is, such as
+  the delivery of medicines: `{ amount: '15.00', reasonCode: 'DL', vatCategory: 'S' }`.
+- Amounts are rounded half up. ZATCA's rule `BR-KSA-EN16931-03` works percentages out with floating point numbers and
+  sometimes gets one halala less (0.14 for 5% of 2.90, which is 0.145). The XML then has the amount only, without the
+  percentage, so that a correct invoice gets no warning.
+
+## Export, summary, nominal, third party and self-billed invoices
+
+```ts
+const input = {
+  kind: 'standard',
+  transaction: { export: true }, // or summary, nominal, thirdParty, selfBilled
+  // ...
+};
+```
+
+Export invoices have no buyer VAT number: give another identification in `buyer.id`. Simplified summary invoices need the
+buyer name, `supplyDate` and `supplyEndDate`. Self-billing is for standard invoices that are not exports.
+
 ## Zero rated, exempt and out of scope lines
 
 ```ts
@@ -251,6 +293,7 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | `createCsr(input)` | Certificate signing request for the compliance and renewal APIs. |
 | `new ZatcaClient({ environment })` | `requestComplianceCsid`, `checkCompliance`, `requestProductionCsid`, `renewProductionCsid`, `reportInvoice`, `clearInvoice`. |
 | `GENESIS_PIH` | Previous invoice hash for the first invoice. |
+| `EXEMPTION_REASONS`, `DISCOUNT_REASONS`, `CHARGE_REASONS` | The reason codes with their texts. |
 
 Amounts are given as decimal strings or numbers and computed on integer halalas (no floating point errors).
 Line and category VAT are rounded half up to 2 decimals.
@@ -258,8 +301,8 @@ Line and category VAT are rounded half up to 2 decimals.
 ## Not supported yet
 
 - Currencies other than SAR.
-- Document or line allowances and charges, prepayments.
-- Export, third party, nominal, summary and self-billed invoice flags.
+- Prepayments.
+- Continuous supply and B2G transaction types.
 - Keeping the invoice counter and previous hash between runs: store them yourself, per e-invoicing unit.
 
 Issues and pull requests are welcome.

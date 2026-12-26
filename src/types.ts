@@ -62,6 +62,61 @@ export interface Buyer {
   address?: Address;
 }
 
+/** A discount (UBL "allowance"). Give either `amount` or `percent`. */
+export interface DiscountInput {
+  /** Amount excluding VAT, up to 2 decimals. */
+  amount?: Decimal;
+  /** Percentage from 0 to 100, up to 2 decimals. */
+  percent?: Decimal;
+  /** Why the discount is given. Defaults to the name of `reasonCode`, or to "Discount". */
+  reason?: string;
+  /** UNTDID 5189 code, for example "95" (discount). See DISCOUNT_REASONS. */
+  reasonCode?: string;
+}
+
+/** A charge such as delivery. Give either `amount` or `percent`. */
+export interface ChargeInput {
+  /** Amount excluding VAT, up to 2 decimals. */
+  amount?: Decimal;
+  /** Percentage from 0 to 100, up to 2 decimals. */
+  percent?: Decimal;
+  /** UNTDID 7161 code, for example "DL" (delivery) or "PC" (packing). Required by ZATCA. See CHARGE_REASONS. */
+  reasonCode: string;
+  /** What the charge is for. Defaults to the name of `reasonCode`. */
+  reason?: string;
+}
+
+/**
+ * Chooses the lines that a discount or charge on the whole invoice belongs to. Not needed when all lines have the
+ * same VAT category and rate.
+ */
+export interface VatSelection {
+  /** VAT category of the discount or charge (BT-95 / BT-102). */
+  vatCategory?: VatCategory;
+  /** VAT rate in percent (BT-96 / BT-103). */
+  vatRate?: Decimal;
+}
+
+/** Discount on the whole invoice (BG-20). A percentage is taken from the sum of the line net amounts. */
+export interface InvoiceDiscountInput extends DiscountInput, VatSelection {}
+
+/** Charge on the whole invoice (BG-21). A percentage is taken from the sum of the line net amounts. */
+export interface InvoiceChargeInput extends ChargeInput, VatSelection {}
+
+/** Special transaction types of the invoice transaction code (KSA-2). All are false by default. */
+export interface TransactionTypes {
+  /** The invoice is issued by a third party on behalf of the seller. */
+  thirdParty?: boolean;
+  /** Nominal supply, for example a gift. */
+  nominal?: boolean;
+  /** Export invoice. The buyer VAT number must be left out. */
+  export?: boolean;
+  /** Summary invoice for the supplies of a period, from `supplyDate` to `supplyEndDate`. */
+  summary?: boolean;
+  /** The buyer issues the invoice. Only for standard invoices, and not for exports. */
+  selfBilled?: boolean;
+}
+
 export interface InvoiceLineInput {
   /** Item name (BT-153). */
   name: string;
@@ -73,8 +128,12 @@ export interface InvoiceLineInput {
   unitCode?: string;
   /** VAT category. Defaults to "S". */
   vatCategory?: VatCategory;
-  /** VAT rate in percent, up to 2 decimals. Defaults to 15 for category S and 0 otherwise. */
+  /** VAT rate in percent: 15 (the default) or 5 for category S, and 0 otherwise. */
   vatRate?: Decimal;
+  /** Discounts on this line (BG-27). A percentage is taken from quantity × unit price. */
+  discounts?: DiscountInput[];
+  /** Charges on this line (BG-28). A percentage is taken from quantity × unit price. */
+  charges?: ChargeInput[];
   /** VATEX exemption reason code, required for categories Z, E and O. Example: "VATEX-SA-32". */
   exemptionReasonCode?: string;
   /** Exemption reason text, required for categories Z, E and O. */
@@ -85,6 +144,8 @@ export interface InvoiceInput {
   kind: InvoiceKind;
   /** Defaults to "invoice". */
   type?: DocumentType;
+  /** Export, summary, nominal, third party or self-billed invoice (KSA-2). */
+  transaction?: TransactionTypes;
   /** Invoice number (BT-1). */
   number: string;
   /** Invoice UUID (KSA-1). Generated when omitted. */
@@ -102,6 +163,10 @@ export interface InvoiceInput {
   seller: Seller;
   buyer?: Buyer;
   lines: InvoiceLineInput[];
+  /** Discounts on the whole invoice (BG-20), for example a coupon. */
+  discounts?: InvoiceDiscountInput[];
+  /** Charges on the whole invoice (BG-21), for example delivery. */
+  charges?: InvoiceChargeInput[];
   /** Supply date, YYYY-MM-DD (KSA-5). Required for standard tax invoices. */
   supplyDate?: string;
   /** Supply end date, YYYY-MM-DD (KSA-24). */
@@ -135,7 +200,11 @@ export interface ValidateOptions {
 }
 
 export interface LineTotals {
-  /** Line net amount (BT-131). */
+  /** Sum of the discounts on the line (BT-136). */
+  discounts: string;
+  /** Sum of the charges on the line (BT-141). */
+  charges: string;
+  /** Line net amount, after its discounts and charges (BT-131). */
   net: string;
   /** Line VAT amount (KSA-11). */
   vat: string;
@@ -155,7 +224,11 @@ export interface VatBreakdown {
 export interface InvoiceTotals {
   /** Sum of line net amounts (BT-106). */
   lineExtension: string;
-  /** Total without VAT (BT-109). */
+  /** Sum of the discounts on the whole invoice (BT-107). Discounts on lines are already in the line net amounts. */
+  discounts: string;
+  /** Sum of the charges on the whole invoice (BT-108). Charges on lines are already in the line net amounts. */
+  charges: string;
+  /** Total without VAT, after discounts and charges (BT-109). */
   taxExclusive: string;
   /** Total VAT (BT-110). */
   vat: string;
