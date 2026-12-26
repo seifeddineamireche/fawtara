@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `validateInvoice`, `buildInvoice` and `signInvoice` return `warnings`: what ZATCA accepts but warns about, such as a
+  commercial registration number with a missing digit, a simplified invoice older than 24 hours or a text that is too long.
+- A discount or charge reason of more than 1000 characters is a warning now, as it is for ZATCA. It was refused before.
+- A billing reference of more than 5000 characters is refused (`BR-KSA-F-06-C22`). ZATCA rejects such invoices.
+
 ## 0.3.0
 
 - Discounts and charges on a line and on the whole invoice, as an amount or a percentage, with their reason codes

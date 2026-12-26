@@ -220,11 +220,20 @@ To check without building:
 ```ts
 import { validateInvoice } from 'fawtara';
 
-const { valid, issues } = validateInvoice(input);
+const { valid, issues, warnings } = validateInvoice(input);
 // issues: [{ code: 'BR-KSA-37', field: 'seller.address.buildingNumber', message: 'Building number must be 4 digits.' }]
+// warnings: [{ code: 'BR-KSA-F-08', field: 'seller.id.value', message: 'A CRN number should be 10 digits.' }]
 ```
 
 Issue codes are the ZATCA rule ids when the check mirrors a ZATCA rule, and `FAWTARA-*` otherwise.
+
+`warnings` lists what ZATCA accepts but warns about, so they never stop an invoice. `buildInvoice` and `signInvoice`
+return them too. They cover:
+
+- identification numbers that do not look right: CRN, 700, TIN, national ID and iqama numbers of the wrong length or with
+  the wrong first digit, and made up numbers such as 1234567890;
+- simplified invoices issued more than 24 hours ago;
+- texts that are longer than ZATCA's limits, and item names shorter than 3 characters.
 
 ## Onboarding: CSR and certificates (CSIDs)
 
@@ -291,7 +300,7 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | --- | --- |
 | `signInvoice(input, signer, options?)` | Builds, hashes and signs the invoice and adds the QR code (Phase 2). |
 | `buildInvoice(input, options?)` | Builds the unsigned UBL XML and its hash. |
-| `validateInvoice(input, options?)` | Returns `{ valid, issues }`. |
+| `validateInvoice(input, options?)` | Returns `{ valid, issues, warnings }`. |
 | `computeTotals(input, options?)` | Line totals, VAT breakdown and document totals. |
 | `encodeQr(fields)` / `decodeQr(payload)` | QR TLV payload. Tags 1 to 5 are the Phase 1 QR code. |
 | `parseCertificate(cert)` | Issuer, serial number, public key and digest of a certificate. |

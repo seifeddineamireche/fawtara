@@ -175,7 +175,6 @@ describe('checks of a discount or charge', () => {
     assert.deepEqual(issues(line({ charges: [{ amount: 1 } as never] })), ['BR-KSA-20 lines[0].charges[0].reasonCode']);
     assert.deepEqual(issues({ charges: [{ amount: 1, reasonCode: 'constructor' }] }), ['BR-KSA-CL-06 charges[0].reasonCode']);
     assert.deepEqual(issues({ discounts: [{ amount: 1, reasonCode: '96' }] }), ['BR-CL-19 discounts[0].reasonCode']);
-    assert.deepEqual(issues({ discounts: [{ amount: 1, reason: 'x'.repeat(1001) }] }), ['BR-KSA-F-06-C35 discounts[0].reason']);
     assert.deepEqual(issues({ discounts: [{ amount: 1, reason: 'a\u0000' }] }), ['FAWTARA-XML-CHAR discounts[0].reason']);
     assert.equal(CHARGE_REASONS['DL'], 'Delivery');
     assert.equal(DISCOUNT_REASONS['95'], 'Discount');

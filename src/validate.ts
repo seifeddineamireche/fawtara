@@ -20,6 +20,7 @@ import type {
   VatCategory,
   VatSelection,
 } from './types.js';
+import { findWarnings } from './warnings.js';
 
 /** A discount or a charge with its amount worked out. */
 export interface Adjustment {
@@ -63,6 +64,7 @@ export interface NormalizedBreakdown {
 
 export interface Analysis {
   issues: ValidationIssue[];
+  warnings: ValidationIssue[];
   lines: NormalizedLine[];
   adjustments: InvoiceAdjustment[];
   breakdown: NormalizedBreakdown[];
@@ -88,7 +90,7 @@ const HUNDRED_PERCENT = 100n * 10n ** BigInt(RATE_SCALE);
 const VAT_CATEGORIES: readonly VatCategory[] = ['S', 'Z', 'E', 'O'];
 const DEFAULT_STANDARD_RATE = 1500n;
 const STANDARD_RATES: readonly bigint[] = [DEFAULT_STANDARD_RATE, 500n];
-const MAX_REASON_LENGTH = 1000;
+const MAX_BILLING_REFERENCE_LENGTH = 5000;
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 function isValidDate(value: unknown): value is string {
@@ -319,7 +321,12 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
     c.add('BR-KSA-16', 'paymentMeansCode', 'Standard invoices must contain a payment means code.');
   }
   if (type === 'credit-note' || type === 'debit-note') {
-    c.text(input.billingReference, 'billingReference', true, 'BR-KSA-56', 'Billing reference (original invoice number)');
+    if (
+      c.text(input.billingReference, 'billingReference', true, 'BR-KSA-56', 'Billing reference (original invoice number)') &&
+      [...input.billingReference.trim()].length > MAX_BILLING_REFERENCE_LENGTH
+    ) {
+      c.add('BR-KSA-F-06-C22', 'billingReference', `Billing reference must be at most ${MAX_BILLING_REFERENCE_LENGTH} characters.`);
+    }
     c.text(input.noteReason, 'noteReason', true, 'BR-KSA-17', 'Reason for the credit or debit note');
   } else {
     c.text(input.billingReference, 'billingReference', false, 'BR-KSA-56', 'Billing reference');
@@ -330,12 +337,12 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
 /** ZATCA rule ids for the discounts and charges of a line and of the whole invoice. */
 const ADJUSTMENT_RULES = {
   line: {
-    discount: { amount: 'BR-41', decimals: 'BR-DEC-24', code: 'BR-CL-19', length: 'BR-KSA-F-06-C36' },
-    charge: { amount: 'BR-43', decimals: 'BR-DEC-27', code: 'BR-KSA-20', length: 'BR-KSA-F-06-C34' },
+    discount: { amount: 'BR-41', decimals: 'BR-DEC-24', code: 'BR-CL-19' },
+    charge: { amount: 'BR-43', decimals: 'BR-DEC-27', code: 'BR-KSA-20' },
   },
   invoice: {
-    discount: { amount: 'BR-31', decimals: 'BR-DEC-01', code: 'BR-CL-19', length: 'BR-KSA-F-06-C35' },
-    charge: { amount: 'BR-36', decimals: 'BR-DEC-05', code: 'BR-KSA-19', length: 'BR-KSA-F-06-C33' },
+    discount: { amount: 'BR-31', decimals: 'BR-DEC-01', code: 'BR-CL-19' },
+    charge: { amount: 'BR-36', decimals: 'BR-DEC-05', code: 'BR-KSA-19' },
   },
 } as const;
 
@@ -398,12 +405,7 @@ function parseAdjustment(
     parsed.reasonCode = input.reasonCode;
     parsed.reason = names[input.reasonCode]!;
   }
-  if (c.text(input.reason, `${path}.reason`, false, rules.length, `${label} reason`)) {
-    parsed.reason = input.reason.trim();
-    if (parsed.reason.length > MAX_REASON_LENGTH) {
-      c.add(rules.length, `${path}.reason`, `${label} reason must be at most ${MAX_REASON_LENGTH} characters.`);
-    }
-  }
+  if (c.text(input.reason, `${path}.reason`, false, rules.code, `${label} reason`)) parsed.reason = input.reason.trim();
   return parsed;
 }
 
@@ -656,6 +658,7 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
     c.add('FAWTARA-INPUT', '', 'Invoice input must be an object.');
     return {
       issues: c.issues,
+      warnings: [],
       lines: [],
       adjustments: [],
       breakdown: [],
@@ -678,13 +681,14 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
   const charges = sumAdjustments(adjustments, true);
   const taxExclusive = lineExtension - discounts + charges;
   const vat = breakdown.reduce((sum, b) => sum + b.tax, 0n);
-  return { issues: c.issues, lines, adjustments, breakdown, lineExtension, discounts, charges, taxExclusive, vat };
+  const warnings = findWarnings(input, c.issues, options.now ?? new Date());
+  return { issues: c.issues, warnings, lines, adjustments, breakdown, lineExtension, discounts, charges, taxExclusive, vat };
 }
 
 /** Checks an invoice against the ZATCA rules this library knows about, without building it. */
 export function validateInvoice(input: InvoiceInput, options: ValidateOptions = {}): ValidationResult {
-  const { issues } = analyzeInvoice(input, options);
-  return { valid: issues.length === 0, issues };
+  const { issues, warnings } = analyzeInvoice(input, options);
+  return { valid: issues.length === 0, issues, warnings };
 }
 
 export function totalsFromAnalysis(a: Analysis): InvoiceTotals {

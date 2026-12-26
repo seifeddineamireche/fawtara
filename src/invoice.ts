@@ -37,6 +37,7 @@ export function buildInvoice(input: InvoiceInput, options: BuildOptions = {}): B
     invoiceHash: invoiceHashBytes(root, new Set()).toString('base64'),
     uuid,
     totals: totalsFromAnalysis(analysis),
+    warnings: analysis.warnings,
   };
 }
 
@@ -196,7 +197,7 @@ export function signInvoice(input: InvoiceInput, signer: Signer, options: SignOp
   });
   qrValue.children = [qr];
 
-  return { xml: `${XML_DECLARATION}${serialize(root)}\n`, invoiceHash, uuid, totals, signature, qr };
+  return { xml: `${XML_DECLARATION}${serialize(root)}\n`, invoiceHash, uuid, totals, warnings: analysis.warnings, signature, qr };
 }
 
 /** Generates an EC secp256k1 key pair, the curve ZATCA requires, as PEM strings. */

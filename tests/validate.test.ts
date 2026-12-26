@@ -10,8 +10,9 @@ function codes(input: InvoiceInput): string[] {
 
 describe('validateInvoice', () => {
   it('accepts complete simplified and standard invoices', () => {
-    assert.deepEqual(validateInvoice(simplifiedInvoice(), { now: NOW }), { valid: true, issues: [] });
-    assert.deepEqual(validateInvoice(standardInvoice(), { now: NOW }), { valid: true, issues: [] });
+    const now = new Date('2026-12-20T09:15:00Z');
+    assert.deepEqual(validateInvoice(simplifiedInvoice(), { now }), { valid: true, issues: [], warnings: [] });
+    assert.deepEqual(validateInvoice(standardInvoice(), { now }), { valid: true, issues: [], warnings: [] });
   });
 
   it('checks the seller VAT number and identification', () => {
@@ -58,6 +59,12 @@ describe('validateInvoice', () => {
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { exports: true } as never })), ['BR-KSA-06']);
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { nominal: 'yes' } as never })), ['BR-KSA-06']);
     assert.deepEqual(codes(simplifiedInvoice({ transaction: 'export' as never })), ['BR-KSA-06']);
+  });
+
+  it('checks the length of the billing reference, which ZATCA refuses', () => {
+    const note = { type: 'credit-note', noteReason: 'إرجاع', paymentMeansCode: '10' } as const;
+    assert.deepEqual(codes(simplifiedInvoice({ ...note, billingReference: 'A'.repeat(5000) })), []);
+    assert.deepEqual(codes(simplifiedInvoice({ ...note, billingReference: 'A'.repeat(5001) })), ['BR-KSA-F-06-C22']);
   });
 
   it('checks the buyer postal code when the buyer is in Saudi Arabia', () => {

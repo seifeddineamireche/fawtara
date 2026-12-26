@@ -190,12 +190,16 @@ export interface ValidationIssue {
 }
 
 export interface ValidationResult {
+  /** False when there are issues. Warnings do not count. */
   valid: boolean;
+  /** Reasons to refuse the invoice. */
   issues: ValidationIssue[];
+  /** What ZATCA accepts but warns about, for example a commercial registration number with a missing digit. */
+  warnings: ValidationIssue[];
 }
 
 export interface ValidateOptions {
-  /** Clock used for the "issue date is not in the future" check. Defaults to now. */
+  /** Clock used for the checks of the issue date: not in the future, and reported within 24 hours. Defaults to now. */
   now?: Date;
 }
 
@@ -261,6 +265,8 @@ export interface BuiltInvoice {
   invoiceHash: string;
   uuid: string;
   totals: InvoiceTotals;
+  /** What ZATCA is expected to warn about. The same as `warnings` of `validateInvoice`. */
+  warnings: ValidationIssue[];
 }
 
 export interface SignedInvoice extends BuiltInvoice {
