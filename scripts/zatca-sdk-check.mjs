@@ -9,7 +9,7 @@
 // https://sandbox.zatca.gov.sa/downloadSDK
 // Everything runs locally; nothing is sent anywhere.
 
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -113,25 +113,35 @@ console.log(`Java: ${javaVersion}`);
 const env = { ...process.env, SDK_CONFIG: configPath, FATOORA_HOME: `${apps}${process.platform === 'win32' ? '\\' : '/'}` };
 const javaArgs = ['-Djdk.module.illegalAccess=deny', '-Dfile.encoding=UTF-8', '-jar', join(apps, jar), '--globalVersion', version];
 if (config.certPassword) javaArgs.push('-certpassword', config.certPassword);
-const results = [];
-for (const [name, input] of Object.entries(cases)) {
+const runJava = (args) =>
+  new Promise((done) => {
+    execFile(javaBin, args, { env, encoding: 'utf8', cwd: outDir }, (error, stdout, stderr) => done(`${stdout}${stderr}`));
+  });
+async function check([name, input]) {
   const signed = signInvoice(input, signer, { now: new Date('2026-12-21T00:00:00Z') });
   const file = join(outDir, `${name}.xml`);
   writeFileSync(file, signed.xml, 'utf8');
-  const run = spawnSync(javaBin, [...javaArgs, '-validate', '-invoice', file], { env, encoding: 'utf8', cwd: outDir });
-  const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
+  const output = await runJava([...javaArgs, '-validate', '-invoice', file]);
   const stages = [...output.matchAll(/\[(\w+)\] validation result : (\w+)/g)].map((m) => `${m[1]}=${m[2]}`);
   const global = /GLOBAL VALIDATION RESULT = (\w+)/.exec(output)?.[1] ?? 'UNKNOWN';
   const messages = output
     .split(/\r?\n/)
     .filter((l) => /CODE :|WARNING|ERROR/.test(l) && !/errors :|warnings :/.test(l))
     .map((l) => l.replace(/^.*?(CODE :)/, '$1').trim());
-  results.push({ name, global, stages, messages });
+  return { name, global, stages, messages };
 }
+// Every check starts Java again, which takes a few seconds: run three at a time.
+const results = [];
+const queue = [...Object.entries(cases).entries()];
+await Promise.all(
+  Array.from({ length: 3 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) results[next[0]] = await check(next[1]);
+  }),
+);
 
 console.log(`ZATCA SDK ${version} (${jar})\n`);
 for (const r of results) {
-  console.log(`${r.global === 'PASSED' ? 'PASS' : 'FAIL'}  ${r.name.padEnd(28)} ${r.stages.join(' ')}`);
+  console.log(`${r.global === 'PASSED' ? 'PASS' : 'FAIL'}  ${r.name.padEnd(30)} ${r.stages.join(' ')}`);
   for (const m of r.messages) console.log(`      ${m}`);
 }
 const failed = results.filter((r) => r.global !== 'PASSED');

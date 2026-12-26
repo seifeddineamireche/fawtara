@@ -15,9 +15,9 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 
 ## Checked against the official ZATCA SDK
 
-[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs six sample invoices with fawtara and runs them
-through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of fawtara 0.1.0 with SDK
-**238-R3.4.9** on Java 11 (Temurin 11.0.33.1): **6 of 6 invoices passed.**
+[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs twelve sample invoices with fawtara and runs
+them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of 26 December 2026 with SDK
+**238-R3.4.9** on Java 11 (Temurin 11.0.33.1): **12 of 12 invoices passed.**
 
 | Sample | Kind | XSD | EN 16931 | KSA | QR | Signature | PIH |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -27,6 +27,12 @@ through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Resu
 | `standard-debit-note` | Debit note for a standard invoice | passed | passed | passed | not checked | not checked | passed |
 | `simplified-mixed-vat` | Standard rate, zero rated and exempt lines | passed | passed | passed | passed | passed | passed |
 | `simplified-decimal-quantity` | Decimal quantity (12.5 litres) | passed | passed | passed | passed | passed | passed |
+| `simplified-discounts` | Discounts and charges on lines and on the invoice | passed | passed | passed | passed | passed | passed |
+| `simplified-discount-mixed-vat` | Percentage discount on two VAT categories | passed | passed | passed | passed | passed | passed |
+| `simplified-taxed-delivery` | Taxed delivery of zero rated goods | passed | passed | passed | passed | passed | passed |
+| `standard-charge-percent` | Percentage discount and charge on the invoice | passed | passed | passed | not checked | not checked | passed |
+| `standard-export` | Export invoice | passed | passed | passed | not checked | not checked | passed |
+| `simplified-summary` | Summary invoice for a period | passed | passed | passed | passed | passed | passed |
 
 - The SDK checks the QR code and the signature of simplified invoices only.
 - The KSA rules give one warning on the simplified samples, `BR-KSA-98` (report within 24 hours), because the sample
