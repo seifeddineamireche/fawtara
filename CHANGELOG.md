@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `validateInvoice`, `buildInvoice` and `signInvoice` return `warnings`: what ZATCA accepts but warns about, such as a
   commercial registration number with a missing digit, a simplified invoice older than 24 hours or a text that is too long.
