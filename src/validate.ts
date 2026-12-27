@@ -236,6 +236,8 @@ function checkBuyer(c: IssueCollector, input: InvoiceInput): void {
   }
 }
 
+const isBlank = (text: string | undefined) => !text || (typeof text === 'string' && text.trim() === '');
+
 function checkTransactionTypes(c: IssueCollector, input: InvoiceInput): void {
   const types = input.transaction;
   if (types === undefined) return;
@@ -260,7 +262,7 @@ function checkTransactionTypes(c: IssueCollector, input: InvoiceInput): void {
     c.add('BR-KSA-46', 'buyer.vatNumber', 'Export invoices must not have a buyer VAT number. Use buyer.id instead.');
   }
   if (types.summary && input.kind === 'simplified') {
-    if (!input.buyer?.name) c.add('BR-KSA-71', 'buyer.name', 'Simplified summary invoices need the buyer name.');
+    if (isBlank(input.buyer?.name)) c.add('BR-KSA-71', 'buyer.name', 'Simplified summary invoices need the buyer name.');
     if (input.supplyDate === undefined || input.supplyEndDate === undefined) {
       c.add('BR-KSA-72', 'supplyDate', 'Simplified summary invoices need the supply date and the supply end date.');
     }
@@ -645,7 +647,7 @@ function buildBreakdown(
     if (input.buyer?.id?.scheme !== 'NAT') {
       c.add('BR-KSA-49', 'buyer.id', 'Private education or healthcare to citizens needs the buyer national ID (scheme NAT).');
     }
-    if (input.kind === 'simplified' && !input.buyer?.name) {
+    if (input.kind === 'simplified' && isBlank(input.buyer?.name)) {
       c.add('BR-KSA-25', 'buyer.name', 'Private education or healthcare to citizens needs the buyer name.');
     }
   }

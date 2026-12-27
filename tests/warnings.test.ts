@@ -110,8 +110,13 @@ describe('warnings', () => {
     };
     const codes = (n: number, make: typeof standardInvoice) => warnings(withTexts(n, make)).map((w) => w.replace(/^BR-KSA-F-06-C(\d+) .*$/, '$1'));
     assert.deepEqual(codes(127, standardInvoice), []);
-    assert.deepEqual(codes(128, standardInvoice), ['4', '6', '7', '8', '9', '12', '23', '11', '26', '27', '29']);
-    assert.deepEqual(codes(128, simplifiedInvoice), ['4', '6', '7', '8', '9', '32', '24', '11', '26', '27', '29']);
+    assert.deepEqual(codes(128, standardInvoice), ['4', '6', '7', '8', '12', '23', '11', '26', '27', '9', '29']);
+    assert.deepEqual(codes(128, simplifiedInvoice), ['4', '6', '7', '8', '32', '24', '11', '26', '27', '9']);
+    // ZATCA checks the districts only when the buyer has an address in Saudi Arabia.
+    const { buyer, ...rest } = withTexts(128, standardInvoice);
+    const abroad = { ...buyer!, address: { ...buyer!.address!, countryCode: 'AE' } };
+    assert.equal(warnings({ ...rest, buyer: abroad }).some((w) => w.includes('district')), false);
+    assert.equal(warnings(simplifiedInvoice({ seller: rest.seller })).some((w) => w.includes('district')), false);
   });
 
   it('do not repeat a field that has an issue', () => {

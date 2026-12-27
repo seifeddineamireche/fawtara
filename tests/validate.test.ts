@@ -55,6 +55,7 @@ describe('validateInvoice', () => {
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { summary: true } })), ['BR-KSA-71', 'BR-KSA-72']);
     const month = { buyer: { name: 'شركة المشتري' }, supplyDate: '2026-12-01', supplyEndDate: '2026-12-20' };
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { summary: true }, ...month })), []);
+    assert.deepEqual(codes(simplifiedInvoice({ transaction: { summary: true }, ...month, buyer: { name: ' ' } })), ['BR-KSA-71']);
     // A misspelled type must not be ignored: the invoice would say something else.
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { exports: true } as never })), ['BR-KSA-06']);
     assert.deepEqual(codes(simplifiedInvoice({ transaction: { nominal: 'yes' } as never })), ['BR-KSA-06']);
@@ -135,6 +136,7 @@ describe('validateInvoice', () => {
     assert.ok(found.includes('BR-KSA-49'));
     assert.ok(found.includes('BR-KSA-25'));
     assert.deepEqual(codes(simplifiedInvoice({ lines, buyer: { name: 'محمد', id: { scheme: 'NAT', value: '1000000008' } } })), []);
+    assert.deepEqual(codes(simplifiedInvoice({ lines, buyer: { name: ' ', id: { scheme: 'NAT', value: '1000000008' } } })), ['BR-KSA-25']);
   });
 
   it('rejects characters XML cannot carry', () => {

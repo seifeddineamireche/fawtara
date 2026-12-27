@@ -65,7 +65,6 @@ export function findWarnings(input: InvoiceInput, issues: ValidationIssue[], now
   atMost(127, sellerAddress.additionalStreet, 'BR-KSA-F-06-C6', 'seller.address.additionalStreet', 'Additional street name');
   atMost(127, sellerAddress.city, 'BR-KSA-F-06-C7', 'seller.address.city', 'City');
   atMost(127, sellerAddress.region, 'BR-KSA-F-06-C8', 'seller.address.region', 'Region');
-  atMost(127, sellerAddress.district, 'BR-KSA-F-06-C9', 'seller.address.district', 'District');
 
   identification(buyer?.id, 'buyer.id.value');
   atMost(1000, buyer?.name, standard ? 'BR-KSA-F-06-C12' : 'BR-KSA-F-06-C32', 'buyer.name', 'Buyer name');
@@ -74,8 +73,10 @@ export function findWarnings(input: InvoiceInput, issues: ValidationIssue[], now
   atMost(127, buyerAddress.additionalStreet, 'BR-KSA-F-06-C11', 'buyer.address.additionalStreet', 'Additional street name');
   atMost(127, buyerAddress.city, 'BR-KSA-F-06-C26', 'buyer.address.city', 'City');
   atMost(127, buyerAddress.region, 'BR-KSA-F-06-C27', 'buyer.address.region', 'Region');
+  // ZATCA checks both districts with the address of a buyer in Saudi Arabia, and the buyer's in standard invoices only.
   if (buyerAddress.countryCode === 'SA') {
-    atMost(127, buyerAddress.district, 'BR-KSA-F-06-C29', 'buyer.address.district', 'District');
+    atMost(127, sellerAddress.district, 'BR-KSA-F-06-C9', 'seller.address.district', 'District');
+    if (standard) atMost(127, buyerAddress.district, 'BR-KSA-F-06-C29', 'buyer.address.district', 'District');
   }
 
   reasons(input.discounts, 'BR-KSA-F-06-C35', 'discounts', 'Discount reason');
