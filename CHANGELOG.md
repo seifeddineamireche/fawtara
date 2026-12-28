@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Prepayments: invoices of the type `prepayment` (386) for a payment received in advance, and `prepayments` to deduct them
   from a later invoice. `computeTotals` returns them as `prepayments` and `prepaid`, and `payable` is what is left to pay.
