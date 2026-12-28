@@ -12,8 +12,9 @@ export const SELLER_ID_SCHEMES: readonly SellerIdScheme[] = ['CRN', 'MOM', 'MLS'
 export const BUYER_ID_SCHEMES: readonly BuyerIdScheme[] = ['TIN', 'CRN', 'MOM', 'MLS', '700', 'SAG', 'NAT', 'GCC', 'IQA', 'PAS', 'OTH'];
 export const PAYMENT_MEANS_CODES: readonly PaymentMeansCode[] = ['10', '30', '42', '48', '1'];
 
-export const DOCUMENT_TYPE_CODES: Record<DocumentType, '388' | '381' | '383'> = {
+export const DOCUMENT_TYPE_CODES: Record<DocumentType, '388' | '386' | '381' | '383'> = {
   invoice: '388',
+  prepayment: '386',
   'credit-note': '381',
   'debit-note': '383',
 };

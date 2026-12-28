@@ -1,7 +1,7 @@
 import { DOCUMENT_TYPE_CODES, transactionCode } from './codes.js';
 import { formatScaled, formatScaledMinimal, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE } from './decimal.js';
 import type { Address, InvoiceInput, VatCategory } from './types.js';
-import type { Adjustment, Analysis } from './validate.js';
+import type { Adjustment, Analysis, NormalizedPrepayment } from './validate.js';
 import { el, text, type XmlElement, type XmlNode } from './xml.js';
 
 export const NS = {
@@ -99,6 +99,58 @@ function allowanceCharge(a: Adjustment, vat?: { category: VatCategory; rate: big
 }
 
 /**
+ * The extra invoice line that deducts a prepayment (XML implementation standard, 9.5). The line itself is worth zero.
+ * The amounts to deduct are in the subtotal of its TaxTotal.
+ */
+function prepaymentLine(p: NormalizedPrepayment, id: number): XmlElement {
+  const rate = formatScaled(p.rate, RATE_SCALE);
+  return el(
+    'cac:InvoiceLine',
+    null,
+    text('cbc:ID', String(id)),
+    text('cbc:InvoicedQuantity', '0.00', { unitCode: 'PCE' }),
+    amount('cbc:LineExtensionAmount', 0n),
+    el(
+      'cac:DocumentReference',
+      null,
+      text('cbc:ID', p.number),
+      optional('cbc:UUID', p.uuid),
+      text('cbc:IssueDate', p.issueDate),
+      text('cbc:IssueTime', p.issueTime),
+      text('cbc:DocumentTypeCode', DOCUMENT_TYPE_CODES.prepayment),
+    ),
+    el(
+      'cac:TaxTotal',
+      null,
+      amount('cbc:TaxAmount', 0n),
+      amount('cbc:RoundingAmount', 0n),
+      el(
+        'cac:TaxSubtotal',
+        null,
+        amount('cbc:TaxableAmount', p.taxable),
+        amount('cbc:TaxAmount', p.tax),
+        el(
+          'cac:TaxCategory',
+          null,
+          text('cbc:ID', p.category),
+          text('cbc:Percent', rate),
+          optional('cbc:TaxExemptionReasonCode', p.exemptionReasonCode),
+          optional('cbc:TaxExemptionReason', p.exemptionReason),
+          vatScheme(),
+        ),
+      ),
+    ),
+    el(
+      'cac:Item',
+      null,
+      text('cbc:Name', 'Prepayment adjustment'),
+      el('cac:ClassifiedTaxCategory', null, text('cbc:ID', p.category), text('cbc:Percent', rate), vatScheme()),
+    ),
+    el('cac:Price', null, amount('cbc:PriceAmount', 0n)),
+  );
+}
+
+/**
  * Builds the UBL 2.1 invoice tree. When `slots` is given, the signature block, the QR reference and
  * the cac:Signature element are placed where ZATCA expects them.
  */
@@ -177,7 +229,8 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
       amount('cbc:TaxInclusiveAmount', a.taxExclusive + a.vat),
       a.adjustments.some((x) => !x.charge) ? amount('cbc:AllowanceTotalAmount', a.discounts) : null,
       a.adjustments.some((x) => x.charge) ? amount('cbc:ChargeTotalAmount', a.charges) : null,
-      amount('cbc:PayableAmount', a.taxExclusive + a.vat),
+      a.prepayments.length > 0 ? amount('cbc:PrepaidAmount', a.prepaid) : null,
+      amount('cbc:PayableAmount', a.taxExclusive + a.vat - a.prepaid),
     ),
     ...a.lines.map((line, i) =>
       el(
@@ -197,5 +250,6 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
         el('cac:Price', null, amount('cbc:PriceAmount', line.unitPrice)),
       ),
     ),
+    ...a.prepayments.map((prepayment, i) => prepaymentLine(prepayment, a.lines.length + i + 1)),
   );
 }

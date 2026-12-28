@@ -4,8 +4,8 @@
 // Usage:
 //   npm run check:zatca-sdk -- --sdk <path to the extracted zatca-envoice-sdk-* folder>
 //
-// Needs Java 11 to 14 (newer Java versions cannot verify secp256k1 signatures). Set JAVA_HOME or
-// pass --java <path to java>. The SDK is downloaded from ZATCA's developer portal:
+// Needs Java 11 or later. Set JAVA_HOME or pass --java <path to java>.
+// The SDK is downloaded from ZATCA's developer portal:
 // https://sandbox.zatca.gov.sa/downloadSDK
 // Everything runs locally; nothing is sent anywhere.
 
@@ -104,14 +104,24 @@ const sdkCases = [
   'standard-charge-percent',
   'standard-export',
   'simplified-summary',
+  'standard-prepayment',
+  'simplified-prepayment',
+  'standard-after-prepayment',
+  'simplified-after-prepayments',
 ];
 const cases = Object.fromEntries(sdkCases.map((name) => [name, { ...base, ...samples[name] }]));
 
 const javaBin = arg('java') ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java');
-const javaVersion = spawnSync(javaBin, ['-version'], { encoding: 'utf8' }).stderr?.split(/\r?\n/)[0] ?? 'unknown';
+const javaVersion = spawnSync(javaBin, ['-version'], { encoding: 'utf8' }).stderr?.match(/^.*version ".*$/m)?.[0] ?? 'unknown';
 console.log(`Java: ${javaVersion}`);
 const env = { ...process.env, SDK_CONFIG: configPath, FATOORA_HOME: `${apps}${process.platform === 'win32' ? '\\' : '/'}` };
 const javaArgs = ['-Djdk.module.illegalAccess=deny', '-Dfile.encoding=UTF-8', '-jar', join(apps, jar), '--globalVersion', version];
+// Java 15 and later have no secp256k1. The SDK contains Bouncy Castle, which has it: put it before Java's own EC provider.
+if (Number(/"(\d+)/.exec(javaVersion)?.[1]) > 14) {
+  const security = join(outDir, 'java.security');
+  writeFileSync(security, 'security.provider.2=org.bouncycastle.jce.provider.BouncyCastleProvider\n');
+  javaArgs.unshift(`-Djava.security.properties=${security}`);
+}
 if (config.certPassword) javaArgs.push('-certpassword', config.certPassword);
 const runJava = (args) =>
   new Promise((done) => {

@@ -58,8 +58,10 @@ describe('discounts and charges on the whole invoice', () => {
       taxExclusive: '115.00',
       vat: '17.25',
       taxInclusive: '132.25',
+      prepaid: '0.00',
       payable: '132.25',
       lines: [{ discounts: '0.00', charges: '0.00', net: '100.00', vat: '15.00', total: '115.00' }],
+      prepayments: [],
       breakdown: [{ category: 'S', rate: '15.00', taxableAmount: '115.00', taxAmount: '17.25' }],
     });
   });

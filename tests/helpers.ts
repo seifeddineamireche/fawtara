@@ -188,7 +188,10 @@ export function checkAmounts(xml: string): void {
     return `${value(category, 'cbc:ID')}|${value(category, 'cbc:Percent')}`;
   };
 
-  const lines = blocks(xml, 'cac:InvoiceLine');
+  const allLines = blocks(xml, 'cac:InvoiceLine');
+  const isPrepayment = (line: string) => line.includes('<cac:DocumentReference>');
+  const lines = allLines.filter((line) => !isPrepayment(line));
+  const prepayments = allLines.filter(isPrepayment);
   const header = xml.slice(0, xml.indexOf('<cac:InvoiceLine>'));
   const documentLevel = blocks(header, 'cac:AllowanceCharge');
   const taxable = new Map<string, number>();
@@ -212,6 +215,22 @@ export function checkAmounts(xml: string): void {
     equal('BR-KSA-EN16931-03', halalas(a, 'cbc:Amount'), Math.floor(((Number(base) * Number(percent)) / 100) * 100 + 0.5));
   }
 
+  let prepaid = 0;
+  for (const line of prepayments) {
+    const [reference, taxTotal] = [blocks(line, 'cac:DocumentReference')[0]!, blocks(line, 'cac:TaxTotal')[0]!];
+    for (const tag of ['cbc:ID', 'cbc:IssueDate', 'cbc:IssueTime']) equal(`BR-KSA-73 ${tag}`, Number(Boolean(value(reference, tag))), 1);
+    equal('BR-KSA-74', Number(value(reference, 'cbc:DocumentTypeCode')), 386);
+    const zero = [[line, 'cbc:LineExtensionAmount'], [line, 'cbc:PriceAmount'], [taxTotal, 'cbc:TaxAmount'], [taxTotal, 'cbc:RoundingAmount']] as const;
+    for (const [source, tag] of zero) equal(`BR-KSA-82 ${tag}`, halalas(source, tag), 0);
+    const subtotal = blocks(taxTotal, 'cac:TaxSubtotal')[0]!;
+    const [net, tax] = [halalas(subtotal, 'cbc:TaxableAmount'), halalas(subtotal, 'cbc:TaxAmount')];
+    equal('BR-KSA-79', tax, Math.floor((net * Math.round(Number(value(subtotal, 'cbc:Percent'))) + 50) / 100));
+    equal('BR-CO-04', Number(vatOf(line, 'cac:ClassifiedTaxCategory') === vatOf(subtotal, 'cac:TaxCategory')), 1);
+    prepaid += net + tax;
+    const category = vatOf(line, 'cac:ClassifiedTaxCategory');
+    if (![...taxable.keys()].some((key) => key.startsWith(category.slice(0, 2)))) add(category, 0);
+  }
+
   const subtotals = blocks(header, 'cac:TaxSubtotal');
   equal('BR-CO-18', subtotals.length, taxable.size);
   for (const subtotal of subtotals) {
@@ -229,5 +248,6 @@ export function checkAmounts(xml: string): void {
   equal('BR-CO-12', halalas(totals, 'cbc:ChargeTotalAmount'), sum(documentLevel, true));
   equal('BR-CO-13', halalas(totals, 'cbc:TaxExclusiveAmount'), [...taxable.values()].reduce((total, x) => total + x, 0));
   equal('BR-CO-15', halalas(totals, 'cbc:TaxInclusiveAmount'), halalas(totals, 'cbc:TaxExclusiveAmount') + vat);
-  equal('BR-CO-16', halalas(totals, 'cbc:PayableAmount'), halalas(totals, 'cbc:TaxInclusiveAmount'));
+  equal('BR-KSA-80', halalas(totals, 'cbc:PrepaidAmount'), prepaid);
+  equal('BR-CO-16', halalas(totals, 'cbc:PayableAmount'), halalas(totals, 'cbc:TaxInclusiveAmount') - prepaid);
 }

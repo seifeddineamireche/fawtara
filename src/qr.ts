@@ -7,7 +7,7 @@ export interface QrFields {
   vatNumber: string;
   /** Tag 3: invoice date and time, for example "2026-12-20T10:00:00Z". */
   timestamp: string;
-  /** Tag 4: invoice total including VAT, for example "1150.00". */
+  /** Tag 4: invoice total including VAT, for example "1150.00". After a prepayment, it is the amount that is left to pay. */
   total: string;
   /** Tag 5: VAT total, for example "150.00". */
   vatTotal: string;

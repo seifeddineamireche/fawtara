@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Prepayments: invoices of the type `prepayment` (386) for a payment received in advance, and `prepayments` to deduct them
+  from a later invoice. `computeTotals` returns them as `prepayments` and `prepaid`, and `payable` is what is left to pay.
+  The total in the QR code is the amount that is left to pay, as ZATCA's SDK asks. The XML of invoices without prepayments
+  does not change.
+- The check with ZATCA's SDK also runs on Java 15 and later, and has four new samples with prepayments.
+- A line with an unknown VAT category gets one issue (`BR-CL-18`) instead of several that only follow from it.
+
 ## 0.4.0
 
 - `validateInvoice`, `buildInvoice` and `signInvoice` return `warnings`: what ZATCA accepts but warns about, such as a

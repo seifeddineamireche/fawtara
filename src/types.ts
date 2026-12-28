@@ -4,8 +4,8 @@ export type Decimal = number | string;
 /** `standard` = tax invoice (B2B, cleared by ZATCA). `simplified` = simplified tax invoice (B2C, reported). */
 export type InvoiceKind = 'standard' | 'simplified';
 
-/** 388 = invoice, 381 = credit note, 383 = debit note. */
-export type DocumentType = 'invoice' | 'credit-note' | 'debit-note';
+/** 388 = invoice, 386 = prepayment invoice, 381 = credit note, 383 = debit note. */
+export type DocumentType = 'invoice' | 'prepayment' | 'credit-note' | 'debit-note';
 
 /** VAT category: S = standard rate, Z = zero rated, E = exempt, O = out of scope. */
 export type VatCategory = 'S' | 'Z' | 'E' | 'O';
@@ -140,9 +140,34 @@ export interface InvoiceLineInput {
   exemptionReason?: string;
 }
 
+/**
+ * An amount paid in advance and already invoiced with a prepayment invoice, to deduct from this invoice. When the
+ * prepayment invoice has several VAT categories or rates, give one entry for each of them.
+ */
+export interface PrepaymentInput {
+  /** Number of the prepayment invoice (KSA-26). */
+  number: string;
+  /** UUID of the prepayment invoice (KSA-27). Optional, but ZATCA says it will be required later. */
+  uuid?: string;
+  /** Issue date of the prepayment invoice, YYYY-MM-DD (KSA-28). */
+  issueDate: string;
+  /** Issue time of the prepayment invoice, HH:MM:SS (KSA-29). */
+  issueTime: string;
+  /** Amount to deduct, excluding VAT, up to 2 decimals (KSA-31). It can be a part of the prepayment. */
+  taxableAmount: Decimal;
+  /** VAT category of the prepayment (KSA-33). Defaults to "S". */
+  vatCategory?: VatCategory;
+  /** VAT rate of the prepayment in percent (KSA-34): 15 (the default) or 5 for category S, and 0 otherwise. */
+  vatRate?: Decimal;
+  /** VATEX exemption reason code, required for categories Z, E and O (KSA-41). */
+  exemptionReasonCode?: string;
+  /** Exemption reason text (KSA-42). Filled in for the codes of categories Z and E. */
+  exemptionReason?: string;
+}
+
 export interface InvoiceInput {
   kind: InvoiceKind;
-  /** Defaults to "invoice". */
+  /** Defaults to "invoice". Use "prepayment" for the invoice of a payment received in advance. */
   type?: DocumentType;
   /** Export, summary, nominal, third party or self-billed invoice (KSA-2). */
   transaction?: TransactionTypes;
@@ -167,7 +192,9 @@ export interface InvoiceInput {
   discounts?: InvoiceDiscountInput[];
   /** Charges on the whole invoice (BG-21), for example delivery. */
   charges?: InvoiceChargeInput[];
-  /** Supply date, YYYY-MM-DD (KSA-5). Required for standard tax invoices. */
+  /** Prepayments to deduct from the amount due. Only for the type "invoice". */
+  prepayments?: PrepaymentInput[];
+  /** Supply date, YYYY-MM-DD (KSA-5). Required for standard tax invoices, but not for prepayment invoices. */
   supplyDate?: string;
   /** Supply end date, YYYY-MM-DD (KSA-24). */
   supplyEndDate?: string;
@@ -216,6 +243,15 @@ export interface LineTotals {
   total: string;
 }
 
+export interface PrepaymentTotals {
+  /** Deducted amount without VAT (KSA-31). */
+  net: string;
+  /** VAT of the deducted amount (KSA-32). */
+  vat: string;
+  /** Deducted amount including VAT. */
+  total: string;
+}
+
 export interface VatBreakdown {
   category: VatCategory;
   rate: string;
@@ -238,9 +274,12 @@ export interface InvoiceTotals {
   vat: string;
   /** Total with VAT (BT-112). */
   taxInclusive: string;
-  /** Amount due (BT-115). */
+  /** Sum of the prepayments, including VAT (BT-113). */
+  prepaid: string;
+  /** Amount due, after the prepayments (BT-115). Negative when more was prepaid than this invoice is worth. */
   payable: string;
   lines: LineTotals[];
+  prepayments: PrepaymentTotals[];
   breakdown: VatBreakdown[];
 }
 

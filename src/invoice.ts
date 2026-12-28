@@ -188,7 +188,8 @@ export function signInvoice(input: InvoiceInput, signer: Signer, options: SignOp
     // Same local time as cbc:IssueDate/cbc:IssueTime, without a zone, as in ZATCA's samples. With a "Z" the
     // ZATCA API warns invoiceTimeStamp_QRCODE_INVALID (KSA-25).
     timestamp: `${input.issueDate}T${input.issueTime}`,
-    total: totals.taxInclusive,
+    // The amount due (BT-115), after the prepayments. ZATCA's SDK warns when it is the total with VAT instead.
+    total: totals.payable,
     vatTotal: totals.vat,
     invoiceHash,
     signature,

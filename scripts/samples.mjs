@@ -158,4 +158,53 @@ export const samples = {
     supplyEndDate: '2026-12-20',
     lines: goods,
   },
+  'standard-prepayment': {
+    kind: 'standard',
+    type: 'prepayment',
+    number: 'ADV-0001',
+    buyer: businessBuyer,
+    paymentMeansCode: '42',
+    lines: [{ name: 'دفعة مقدمة عن خدمة استشارية', quantity: 1, unitPrice: '1000.00' }],
+  },
+  'simplified-prepayment': {
+    kind: 'simplified',
+    type: 'prepayment',
+    number: 'ADV-0002',
+    lines: [{ name: 'عربون حاسوب محمول', quantity: 1, unitPrice: '500.00' }],
+  },
+  'standard-after-prepayment': {
+    kind: 'standard',
+    number: 'STD-0004',
+    buyer: businessBuyer,
+    supplyDate: '2026-12-20',
+    paymentMeansCode: '42',
+    lines: [{ name: 'خدمة استشارية', quantity: 10, unitPrice: '250.00' }],
+    prepayments: [
+      {
+        number: 'ADV-0001',
+        uuid: '8e6000cf-1a98-4174-b3e7-b5d5954bc10d',
+        issueDate: '2026-12-01',
+        issueTime: '09:30:00',
+        taxableAmount: '1000.00',
+      },
+    ],
+  },
+  // The amounts of the second example in ZATCA's XML implementation standard (9.5).
+  'simplified-after-prepayments': {
+    kind: 'simplified',
+    number: 'SME-0008',
+    lines: [{ name: 'حقيبة حاسوب', quantity: 1, unitPrice: '200.00' }],
+    prepayments: [
+      {
+        number: '46531',
+        issueDate: '2021-07-31',
+        issueTime: '12:28:17',
+        taxableAmount: '40.00',
+        vatCategory: 'E',
+        exemptionReasonCode: 'VATEX-SA-29',
+      },
+      { number: '465334341', issueDate: '2022-07-31', issueTime: '12:29:17', taxableAmount: '10.00' },
+      { number: '86531', issueDate: '2019-02-28', issueTime: '12:29:37', taxableAmount: '50.00', vatRate: 5 },
+    ],
+  },
 };

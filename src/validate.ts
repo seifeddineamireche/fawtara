@@ -2,6 +2,7 @@ import {
   BUYER_ID_SCHEMES,
   CHARGE_REASONS,
   DISCOUNT_REASONS,
+  DOCUMENT_TYPE_CODES,
   EXEMPTION_REASONS,
   PAYMENT_MEANS_CODES,
   SELLER_ID_SCHEMES,
@@ -13,7 +14,9 @@ import type {
   ChargeInput,
   DiscountInput,
   InvoiceInput,
+  InvoiceLineInput,
   InvoiceTotals,
+  PrepaymentInput,
   ValidateOptions,
   ValidationIssue,
   ValidationResult,
@@ -62,17 +65,28 @@ export interface NormalizedBreakdown {
   exemptionReason?: string;
 }
 
+/** A prepayment to deduct, with its VAT worked out. */
+export interface NormalizedPrepayment extends NormalizedBreakdown {
+  number: string;
+  uuid?: string;
+  issueDate: string;
+  issueTime: string;
+}
+
 export interface Analysis {
   issues: ValidationIssue[];
   warnings: ValidationIssue[];
   lines: NormalizedLine[];
   adjustments: InvoiceAdjustment[];
+  prepayments: NormalizedPrepayment[];
   breakdown: NormalizedBreakdown[];
   lineExtension: bigint;
   discounts: bigint;
   charges: bigint;
   taxExclusive: bigint;
   vat: bigint;
+  /** Sum of the prepayments, including VAT. */
+  prepaid: bigint;
 }
 
 const VAT_NUMBER = /^3\d{13}3$/;
@@ -81,6 +95,8 @@ const FOUR_DIGITS = /^\d{4}$/;
 const FIVE_DIGITS = /^\d{5}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+/** The prepayment invoice can come from another system, which may write its time in UTC, with a Z. */
+const PREPAYMENT_TIME = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ?$/;
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const UNIT_CODE = /^[A-Z0-9]{1,3}$/;
@@ -274,8 +290,8 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
     c.add('BR-KSA-06', 'kind', 'Invoice kind must be "standard" or "simplified".');
   }
   const type = input.type ?? 'invoice';
-  if (!['invoice', 'credit-note', 'debit-note'].includes(type)) {
-    c.add('BR-KSA-05', 'type', 'Document type must be "invoice", "credit-note" or "debit-note".');
+  if (!Object.hasOwn(DOCUMENT_TYPE_CODES, type)) {
+    c.add('BR-KSA-05', 'type', 'Document type must be "invoice", "prepayment", "credit-note" or "debit-note".');
   }
   c.text(input.number, 'number', true, 'BR-02', 'Invoice number');
   if (input.uuid !== undefined && (typeof input.uuid !== 'string' || !UUID.test(input.uuid))) {
@@ -452,6 +468,81 @@ function sumAdjustments(adjustments: Adjustment[], charge: boolean): bigint {
   return adjustments.reduce((sum, a) => (a.charge === charge ? sum + a.amount : sum), 0n);
 }
 
+/** ZATCA rule ids for the VAT category, rate and exemption reason of a line and of a prepayment. */
+const VAT_RULES = {
+  line: {
+    category: 'BR-CL-18',
+    zeroRate: { Z: 'BR-Z-05', E: 'BR-E-05', O: 'BR-O-05' },
+    reasonCode: { Z: 'BR-KSA-69', E: 'BR-KSA-69', O: 'BR-KSA-69' },
+    reasonText: 'BR-KSA-69',
+    codeList: 'BR-KSA-CL-04',
+    textList: 'BR-KSA-CL-05',
+  },
+  prepayment: {
+    category: 'BR-KSA-18',
+    zeroRate: { Z: 'BR-KSA-76', E: 'BR-KSA-77', O: 'BR-KSA-78' },
+    reasonCode: { Z: 'BR-KSA-93', E: 'BR-KSA-94', O: 'BR-KSA-95' },
+    reasonText: 'BR-KSA-96',
+    codeList: 'BR-KSA-CL-07',
+    textList: 'BR-KSA-96',
+  },
+} as const;
+
+interface ParsedVat {
+  category: VatCategory;
+  /** Null when there was an issue with it. */
+  rate: bigint | null;
+  exemptionReasonCode?: string;
+  exemptionReason?: string;
+}
+
+/** Checks the VAT category, rate and exemption reason of a line or a prepayment. */
+function parseVat(c: IssueCollector, input: InvoiceLineInput | PrepaymentInput, path: string, level: 'line' | 'prepayment'): ParsedVat {
+  const rules = VAT_RULES[level];
+  const subject = level === 'line' ? 'lines' : 'prepayments';
+  const category = input.vatCategory ?? 'S';
+  const rate = toScaled(input.vatRate ?? (category === 'S' ? 15 : 0), RATE_SCALE);
+  if (!VAT_CATEGORIES.includes(category)) {
+    c.add(rules.category, `${path}.vatCategory`, 'VAT category must be S, Z, E or O.');
+    return { category, rate };
+  }
+  if (rate === null || rate > HUNDRED_PERCENT) {
+    c.add('BR-KSA-DEC-02', `${path}.vatRate`, 'VAT rate must be between 0 and 100 with at most 2 decimals.');
+  } else if (category === 'S' && rate === 0n) {
+    c.add('BR-S-05', `${path}.vatRate`, 'Category S needs a VAT rate above zero.');
+  } else if (category !== 'S' && rate !== 0n) {
+    c.add(rules.zeroRate[category], `${path}.vatRate`, `Category ${category} must have a VAT rate of 0.`);
+  } else if (category === 'S' && !STANDARD_RATES.includes(rate)) {
+    c.add('BR-KSA-84', `${path}.vatRate`, 'The VAT rate of category S must be 15 or 5.');
+  }
+
+  const parsed: ParsedVat = { category, rate };
+  if (category === 'S') {
+    if (input.exemptionReasonCode !== undefined || input.exemptionReason !== undefined) {
+      c.add('BR-S-10', path, `Category S ${subject} must not have an exemption reason.`);
+    }
+    return parsed;
+  }
+  const code = input.exemptionReasonCode;
+  const known = code ? EXEMPTION_REASONS[code] : undefined;
+  if (!code) {
+    c.add(rules.reasonCode[category], `${path}.exemptionReasonCode`, `Category ${category} ${subject} need an exemption reason code.`);
+  } else if (!known || known.category !== category) {
+    c.add(rules.codeList, `${path}.exemptionReasonCode`, `"${code}" is not a ZATCA exemption reason code for category ${category}.`);
+  } else {
+    parsed.exemptionReasonCode = code;
+    if (known.text) {
+      if (input.exemptionReason !== undefined && input.exemptionReason.trim() !== known.text) {
+        c.add(rules.textList, `${path}.exemptionReason`, `The reason text for ${code} must be "${known.text}". Leave it empty to use it.`);
+      }
+      parsed.exemptionReason = known.text;
+    } else if (c.text(input.exemptionReason, `${path}.exemptionReason`, true, rules.reasonText, 'Exemption reason text')) {
+      parsed.exemptionReason = input.exemptionReason.trim();
+    }
+  }
+  return parsed;
+}
+
 function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] {
   const lines: NormalizedLine[] = [];
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
@@ -473,47 +564,8 @@ function analyzeLines(c: IssueCollector, input: InvoiceInput): NormalizedLine[] 
     if (unitPrice === null) {
       c.add('BR-KSA-DEC-05', `${path}.unitPrice`, 'Unit price must be a non-negative number with at most 2 decimals.');
     }
-    const category = line.vatCategory ?? 'S';
-    if (!VAT_CATEGORIES.includes(category)) {
-      c.add('BR-CL-18', `${path}.vatCategory`, 'VAT category must be S, Z, E or O.');
-    }
-    const rate = toScaled(line.vatRate ?? (category === 'S' ? 15 : 0), RATE_SCALE);
-    if (rate === null || rate > HUNDRED_PERCENT) {
-      c.add('BR-KSA-DEC-02', `${path}.vatRate`, 'VAT rate must be between 0 and 100 with at most 2 decimals.');
-    } else if (category === 'S' && rate === 0n) {
-      c.add('BR-S-05', `${path}.vatRate`, 'Category S needs a VAT rate above zero.');
-    } else if (category !== 'S' && rate !== 0n) {
-      c.add(`BR-${category}-05`, `${path}.vatRate`, `Category ${category} must have a VAT rate of 0.`);
-    } else if (category === 'S' && !STANDARD_RATES.includes(rate)) {
-      c.add('BR-KSA-84', `${path}.vatRate`, 'The VAT rate of category S must be 15 or 5.');
-    }
+    const { category, rate, exemptionReasonCode, exemptionReason } = parseVat(c, line, path, 'line');
     const parsedAdjustments = parseAdjustments(c, line, `${path}.`, 'line');
-
-    let exemptionReasonCode: string | undefined;
-    let exemptionReason: string | undefined;
-    if (category === 'S') {
-      if (line.exemptionReasonCode !== undefined || line.exemptionReason !== undefined) {
-        c.add('BR-S-10', path, 'Category S lines must not have an exemption reason.');
-      }
-    } else {
-      const code = line.exemptionReasonCode;
-      const known = code ? EXEMPTION_REASONS[code] : undefined;
-      if (!code) {
-        c.add('BR-KSA-69', `${path}.exemptionReasonCode`, `Category ${category} lines need an exemption reason code.`);
-      } else if (!known || known.category !== category) {
-        c.add('BR-KSA-CL-04', `${path}.exemptionReasonCode`, `"${code}" is not a ZATCA exemption reason code for category ${category}.`);
-      } else {
-        exemptionReasonCode = code;
-        if (known.text) {
-          if (line.exemptionReason !== undefined && line.exemptionReason.trim() !== known.text) {
-            c.add('BR-KSA-CL-05', `${path}.exemptionReason`, `The reason text for ${code} must be "${known.text}". Leave it empty to use it.`);
-          }
-          exemptionReason = known.text;
-        } else if (c.text(line.exemptionReason, `${path}.exemptionReason`, true, 'BR-KSA-69', 'Exemption reason text')) {
-          exemptionReason = line.exemptionReason.trim();
-        }
-      }
-    }
 
     if (quantity !== null && unitPrice !== null && rate !== null) {
       const product = quantity * unitPrice;
@@ -608,11 +660,64 @@ function analyzeInvoiceAdjustments(
   return adjustments;
 }
 
+/** Checks the prepayments to deduct and works out their VAT. */
+function analyzePrepayments(c: IssueCollector, input: InvoiceInput): NormalizedPrepayment[] {
+  const list = input.prepayments;
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) {
+    c.add('FAWTARA-TYPE', 'prepayments', 'Prepayments must be an array.');
+    return [];
+  }
+  if (list.length > 0 && (input.type ?? 'invoice') !== 'invoice') {
+    c.add('FAWTARA-PREPAYMENT', 'prepayments', 'Prepayments can only be deducted from an invoice of the type "invoice".');
+  }
+  const prepayments: NormalizedPrepayment[] = [];
+  const seen = new Set<string>();
+  list.forEach((prepayment, i) => {
+    const path = `prepayments[${i}]`;
+    if (!prepayment || typeof prepayment !== 'object') {
+      c.add('BR-KSA-73', path, 'A prepayment must be an object with the number, date, time and amount of the prepayment invoice.');
+      return;
+    }
+    const { number, uuid, issueDate, issueTime } = prepayment;
+    const numberValid = c.text(number, `${path}.number`, true, 'BR-KSA-73', 'Number of the prepayment invoice');
+    if (uuid !== undefined && (typeof uuid !== 'string' || !UUID.test(uuid))) {
+      c.add('FAWTARA-PREPAYMENT', `${path}.uuid`, 'UUID of the prepayment invoice must be a 36 character UUID.');
+    }
+    if (!isValidDate(issueDate)) {
+      c.add('BR-KSA-73', `${path}.issueDate`, 'Issue date of the prepayment invoice must be a valid date formatted YYYY-MM-DD.');
+    } else if (isValidDate(input.issueDate) && issueDate > input.issueDate) {
+      c.add('FAWTARA-PREPAYMENT', `${path}.issueDate`, 'The prepayment invoice must not be issued after this invoice.');
+    }
+    if (typeof issueTime !== 'string' || !PREPAYMENT_TIME.test(issueTime)) {
+      c.add('BR-KSA-F-05', `${path}.issueTime`, 'Issue time of the prepayment invoice must be formatted HH:MM:SS.');
+    }
+    const taxable = toScaled(prepayment.taxableAmount, MONEY_SCALE);
+    if (prepayment.taxableAmount === undefined) {
+      c.add('BR-KSA-75', `${path}.taxableAmount`, 'The amount to deduct, without VAT, is required.');
+    } else if (taxable === null || taxable === 0n) {
+      c.add('BR-KSA-DEC-06', `${path}.taxableAmount`, 'The amount to deduct must be a positive number with at most 2 decimals.');
+    }
+    const vat = parseVat(c, prepayment, path, 'prepayment');
+    if (!numberValid || taxable === null || vat.rate === null) return;
+
+    const key = `${number.trim()}|${vat.category}|${vat.rate}`;
+    if (seen.has(key)) {
+      c.add('FAWTARA-PREPAYMENT', path, 'This prepayment is listed twice with the same VAT category and rate. Give one entry with the sum.');
+    }
+    seen.add(key);
+    const tax = divRoundHalfUp(taxable * vat.rate, HUNDRED_PERCENT);
+    prepayments.push({ ...vat, rate: vat.rate, number: number.trim(), uuid, issueDate, issueTime, taxable, tax });
+  });
+  return prepayments;
+}
+
 function buildBreakdown(
   c: IssueCollector,
   input: InvoiceInput,
   lines: NormalizedLine[],
   linesValid: boolean,
+  prepayments: NormalizedPrepayment[],
 ): { breakdown: NormalizedBreakdown[]; adjustments: InvoiceAdjustment[] } {
   const groups = new Map<string, NormalizedBreakdown>();
   for (const line of lines) {
@@ -640,6 +745,17 @@ function buildBreakdown(
   if (categories.has('O') && categories.size > 1) {
     c.add('BR-O-11', 'lines', 'An invoice with out of scope (O) lines cannot contain other VAT categories.');
   }
+  // The line that deducts a prepayment has a VAT category too, and every category of the lines must be in the breakdown
+  // (BR-S-01, BR-Z-01, BR-E-01). Such a group is worth zero when no other line has the category.
+  for (const { category, rate, exemptionReasonCode, exemptionReason } of linesValid ? prepayments : []) {
+    if (categories.has(category)) continue;
+    if (category === 'O' || categories.has('O')) {
+      c.add('BR-O-11', 'prepayments', 'Out of scope (O) amounts cannot be mixed with other VAT categories.');
+      break;
+    }
+    categories.add(category);
+    breakdown.push({ category, rate, taxable: 0n, tax: 0n, exemptionReasonCode, exemptionReason });
+  }
   for (const group of breakdown) group.tax = divRoundHalfUp(group.taxable * group.rate, HUNDRED_PERCENT);
 
   const reasons = new Set(breakdown.map((b) => b.exemptionReasonCode).filter(Boolean));
@@ -663,12 +779,14 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
       warnings: [],
       lines: [],
       adjustments: [],
+      prepayments: [],
       breakdown: [],
       lineExtension: 0n,
       discounts: 0n,
       charges: 0n,
       taxExclusive: 0n,
       vat: 0n,
+      prepaid: 0n,
     };
   }
   checkHeader(c, input, options);
@@ -677,14 +795,29 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
   const issuesBeforeLines = c.issues.length;
   const lines = analyzeLines(c, input);
   const linesValid = c.issues.length === issuesBeforeLines;
-  const { breakdown, adjustments } = buildBreakdown(c, input, lines, linesValid);
+  const prepayments = analyzePrepayments(c, input);
+  const { breakdown, adjustments } = buildBreakdown(c, input, lines, linesValid, prepayments);
   const lineExtension = lines.reduce((sum, l) => sum + l.net, 0n);
   const discounts = sumAdjustments(adjustments, false);
   const charges = sumAdjustments(adjustments, true);
   const taxExclusive = lineExtension - discounts + charges;
   const vat = breakdown.reduce((sum, b) => sum + b.tax, 0n);
+  const prepaid = prepayments.reduce((sum, p) => sum + p.taxable + p.tax, 0n);
   const warnings = findWarnings(input, c.issues, options.now ?? new Date());
-  return { issues: c.issues, warnings, lines, adjustments, breakdown, lineExtension, discounts, charges, taxExclusive, vat };
+  return {
+    issues: c.issues,
+    warnings,
+    lines,
+    adjustments,
+    prepayments,
+    breakdown,
+    lineExtension,
+    discounts,
+    charges,
+    taxExclusive,
+    vat,
+    prepaid,
+  };
 }
 
 /** Checks an invoice against the ZATCA rules this library knows about, without building it. */
@@ -703,7 +836,8 @@ export function totalsFromAnalysis(a: Analysis): InvoiceTotals {
     taxExclusive: money(a.taxExclusive),
     vat: money(a.vat),
     taxInclusive: money(taxInclusive),
-    payable: money(taxInclusive),
+    prepaid: money(a.prepaid),
+    payable: money(taxInclusive - a.prepaid),
     lines: a.lines.map((l) => ({
       discounts: money(sumAdjustments(l.adjustments, false)),
       charges: money(sumAdjustments(l.adjustments, true)),
@@ -711,6 +845,7 @@ export function totalsFromAnalysis(a: Analysis): InvoiceTotals {
       vat: money(l.vat),
       total: money(l.total),
     })),
+    prepayments: a.prepayments.map((p) => ({ net: money(p.taxable), vat: money(p.tax), total: money(p.taxable + p.tax) })),
     breakdown: a.breakdown.map((b) => ({
       category: b.category,
       rate: formatScaled(b.rate, RATE_SCALE),

@@ -15,9 +15,9 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 
 ## Checked against the official ZATCA SDK
 
-[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs twelve sample invoices with fawtara and runs
-them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of 26 December 2026 with SDK
-**238-R3.4.9** on Java 11 (Temurin 11.0.33.1): **12 of 12 invoices passed.**
+[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs sixteen sample invoices with fawtara and runs
+them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of 28 December 2026 with SDK
+**238-R3.4.9** on Java 17: **16 of 16 invoices passed.**
 
 | Sample | Kind | XSD | EN 16931 | KSA | QR | Signature | PIH |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -33,18 +33,23 @@ them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK).
 | `standard-charge-percent` | Percentage discount and charge on the invoice | passed | passed | passed | not checked | not checked | passed |
 | `standard-export` | Export invoice | passed | passed | passed | not checked | not checked | passed |
 | `simplified-summary` | Summary invoice for a period | passed | passed | passed | passed | passed | passed |
+| `standard-prepayment` | Standard invoice for a prepayment | passed | passed | passed | not checked | not checked | passed |
+| `simplified-prepayment` | Simplified invoice for a prepayment | passed | passed | passed | passed | passed | passed |
+| `standard-after-prepayment` | Final invoice, one prepayment deducted | passed | passed | passed | not checked | not checked | passed |
+| `simplified-after-prepayments` | Final invoice, three prepayments with other VAT rates | passed | passed | passed | passed | passed | passed |
 
 - The SDK checks the QR code and the signature of simplified invoices only.
 - The KSA rules give one warning on the simplified samples, `BR-KSA-98` (report within 24 hours), because the sample
   dates are fixed.
 - The invoices were signed with a throwaway self-signed test certificate, not one issued by ZATCA (see below).
-- The SDK needs **Java 11 to 14** (ZATCA's readme says >= 11 and < 15). Newer Java versions have no secp256k1
-  support: the SDK then logs `Curve not supported: secp256k1` and rejects every signature value.
+- ZATCA's readme asks for **Java 11 to 14**, because newer versions have no secp256k1 support: the SDK then logs
+  `Curve not supported: secp256k1` and rejects every signature value. On these versions, the script tells Java to use
+  the Bouncy Castle library that the SDK already contains. The samples without prepayments also passed on Java 11.
 
 To run the check yourself, download the SDK, then:
 
 ```sh
-npm run check:zatca-sdk -- --sdk path/to/zatca-einvoicing-sdk-Java-238-R3.4.9 --java path/to/java11/bin/java
+npm run check:zatca-sdk -- --sdk path/to/zatca-einvoicing-sdk-Java-238-R3.4.9 --java path/to/bin/java
 ```
 
 The sample key shipped with SDK 3.4.9 does not match its sample certificate. The script detects this and signs with
@@ -187,6 +192,56 @@ computeTotals(input).payable; // '3750.73'
   sometimes gets one halala less (0.14 for 5% of 2.90, which is 0.145). The XML then has the amount only, without the
   percentage, so that a correct invoice gets no warning.
 
+## Prepayments
+
+A payment received in advance needs its own invoice. Give it the type `prepayment`:
+
+```ts
+const advance = signInvoice(
+  {
+    kind: 'standard',
+    type: 'prepayment',
+    number: 'ADV-0001',
+    issueDate: '2026-12-01',
+    issueTime: '09:30:00',
+    paymentMeansCode: '42',
+    // ...
+    lines: [{ name: 'دفعة مقدمة عن خدمة استشارية', quantity: 1, unitPrice: '1000.00' }],
+  },
+  signer,
+);
+```
+
+Then deduct it from the invoice of the supply:
+
+```ts
+const input = {
+  // ...
+  lines: [{ name: 'خدمة استشارية', quantity: 10, unitPrice: '250.00' }],
+  prepayments: [
+    {
+      number: 'ADV-0001',
+      uuid: advance.uuid, // optional today, but ZATCA says it will be required later
+      issueDate: '2026-12-01',
+      issueTime: '09:30:00',
+      taxableAmount: '1000.00', // without VAT
+    },
+  ],
+};
+const totals = computeTotals(input);
+totals.taxInclusive; // '2875.00': the invoice is still for the whole supply
+totals.prepaid; // '1150.00'
+totals.payable; // '1725.00': this is also the total in the QR code
+```
+
+- When the prepayment invoice has several VAT categories or rates, give one entry for each of them, with `vatCategory`,
+  `vatRate` and `exemptionReasonCode`. The `totals.breakdown` of the prepayment invoice has these values.
+- You can deduct a part of a prepayment, and the rest from a later invoice. fawtara does not know what you deducted
+  before: keep count of it yourself.
+- ZATCA also allows deducting more than the invoice is worth. `payable` is negative then. If you pay the difference back,
+  ZATCA asks for a credit note for it.
+- Prepayments can be deducted from invoices only, not from credit notes, debit notes or other prepayment invoices.
+
 ## Export, summary, nominal, third party and self-billed invoices
 
 ```ts
@@ -319,7 +374,6 @@ Line and category VAT are rounded half up to 2 decimals.
 ## Not supported yet
 
 - Currencies other than SAR.
-- Prepayments.
 - Continuous supply and B2G transaction types.
 - Keeping the invoice counter and previous hash between runs: store them yourself, per e-invoicing unit.
 
