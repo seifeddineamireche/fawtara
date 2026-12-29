@@ -3,6 +3,8 @@
 [![CI](https://github.com/seifeddineamireche/fawtara/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/fawtara/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[العربية](README.ar.md)
+
 Zero-dependency TypeScript library for **Saudi e-invoicing (ZATCA / FATOORA), Phase 1 and Phase 2**.
 It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR code and keeps the invoice hash chain.
 
@@ -12,6 +14,7 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 
 مكتبة TypeScript مفتوحة المصدر وبدون أي اعتماديات، لإصدار الفواتير الإلكترونية في السعودية (المرحلة الأولى والثانية):
 بناء ملف UBL 2.1، والتوقيع الرقمي، ورمز QR، وسلسلة ربط الفواتير. المكتبة غير رسمية وغير تابعة لهيئة الزكاة والضريبة والجمارك.
+[الشرح الكامل بالعربية](README.ar.md).
 
 ## Checked against the official ZATCA SDK
 
