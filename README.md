@@ -6,7 +6,8 @@
 [العربية](README.ar.md)
 
 Zero-dependency TypeScript library for **Saudi e-invoicing (ZATCA / FATOORA), Phase 1 and Phase 2**.
-It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR code and keeps the invoice hash chain.
+It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR code and keeps the invoice counter and hash
+chain.
 
 > **Unofficial.** fawtara is not made, endorsed or certified by the Zakat, Tax and Customs Authority (ZATCA).
 > As ZATCA itself states, passing its SDK checks does not mean an invoice is approved, and it does not remove
@@ -130,9 +131,12 @@ const invoice = signInvoice(
 
 invoice.xml; // signed UBL 2.1 XML, ready for the reporting API
 invoice.qr; // base64 QR payload to print on the receipt
-invoice.invoiceHash; // store it: it is the `pih` of the next invoice
+invoice.invoiceHash; // the `pih` of the next invoice
 invoice.totals; // { taxExclusive: '3636.50', vat: '545.48', taxInclusive: '4181.98', ... }
 ```
+
+`InvoiceChain` can keep `icv` and `pih` for you: see
+[Invoice counter and previous hash](#invoice-counter-and-previous-hash).
 
 ## Standard invoices (B2B), credit and debit notes
 
@@ -374,18 +378,71 @@ const production = await zatca.requestProductionCsid(compliance, compliance.requ
 `createCsr` sets the certificate template for the environment (`ZATCA-Code-Signing`, `PREZATCA-Code-Signing` or
 `TSTZATCA-Code-Signing`) and checks the fields first: it throws `CsrValidationError` with the list of issues.
 
+## Invoice counter and previous hash
+
+ZATCA wants all invoices and notes of a unit in one chain. Each has the next counter value (`icv`) and the hash of the
+invoice before it (`pih`), without gaps, and a counter value is never used twice. `InvoiceChain` keeps both for you:
+
+```ts
+import { FileChainStore, InvoiceChain } from 'fawtara';
+
+const signer = { certificate: production.binarySecurityToken, privateKey };
+const chain = new InvoiceChain(new FileChainStore('/var/lib/my-app/pos-001')); // one folder per unit
+
+// Once, when the unit starts. For a unit that already issued invoices, give its last one instead:
+// await chain.start({ icv: 120, invoiceHash: '...' });
+await chain.start();
+
+// Then for each invoice, without `icv` and `pih`.
+const invoice = await chain.sign(input, signer);
+invoice.icv; // 1
+```
+
+- The whole signed invoice is saved in one step with its counter value, before you get it. After a crash, the chain goes
+  on without a gap. An invoice that is not valid uses no counter value.
+- If your program stopped before it kept or sent the last invoice, `(await chain.last())?.invoice` still has it. Send
+  that one, and do not sign it again.
+- When ZATCA rejects an invoice, sign the corrected one as a new invoice: the rejected one keeps its counter value. After
+  a network error or a time-out, send the same invoice again.
+- Several processes on one computer can use the same folder. When the folder is empty, `sign` throws instead of counting
+  from 1 again, as in a container without a volume.
+- Keep the folder where users cannot change it, and back it up. Never go on from an old copy: it would use counter
+  values again.
+
+To keep the chain in a database, write the two functions of `ChainStore`. The primary key makes sure that two computers
+never get the same counter value. With PostgreSQL:
+
+```ts
+import { InvoiceChain, type ChainStore } from 'fawtara';
+
+// CREATE TABLE invoice_chain (unit text, icv integer, entry text NOT NULL, PRIMARY KEY (unit, icv))
+const postgresStore = (unit: string): ChainStore => ({
+  async last() {
+    const { rows } = await db.query('SELECT entry FROM invoice_chain WHERE unit = $1 ORDER BY icv DESC LIMIT 1', [unit]);
+    return rows[0] && JSON.parse(rows[0].entry);
+  },
+  async append(entry) {
+    const { rowCount } = await db.query(
+      'INSERT INTO invoice_chain (unit, icv, entry) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [unit, entry.icv, JSON.stringify(entry)],
+    );
+    return rowCount === 1;
+  },
+});
+
+const chain = new InvoiceChain(postgresStore('POS-001'));
+```
+
 ## Reporting and clearance
 
 ```ts
-const signer = { certificate: production.binarySecurityToken, privateKey };
-
 // Simplified invoices (B2C): report within 24 hours.
-const reported = await zatca.reportInvoice(production, signInvoice(simplified, signer));
+const reported = await zatca.reportInvoice(production, await chain.sign(simplified, signer));
 reported.accepted; // HTTP 200, or 202 = accepted with warnings
 reported.status; // 'REPORTED' or 'NOT_REPORTED'
 
 // Standard invoices (B2B): clear before sending them to the buyer.
-const cleared = await zatca.clearInvoice(production, signInvoice(standard, signer));
+const cleared = await zatca.clearInvoice(production, await chain.sign(standard, signer));
 cleared.clearedInvoice; // the XML stamped by ZATCA: keep this one and send it to the buyer
 ```
 
@@ -398,6 +455,8 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | Function | What it does |
 | --- | --- |
 | `signInvoice(input, signer, options?)` | Builds, hashes and signs the invoice and adds the QR code (Phase 2). |
+| `new InvoiceChain(store)` | Keeps the counter and the previous hash of a unit: `start`, `sign`, `last`. |
+| `new FileChainStore(folder)` | Keeps a chain in a folder, one file per invoice. `get(icv)` reads one. |
 | `buildInvoice(input, options?)` | Builds the unsigned UBL XML and its hash. |
 | `validateInvoice(input, options?)` | Returns `{ valid, issues, warnings }`. |
 | `computeTotals(input, options?)` | Line totals, VAT breakdown and document totals. |
@@ -416,7 +475,6 @@ Line and category VAT are rounded half up to 2 decimals.
 ## Not supported yet
 
 - Continuous supply and B2G transaction types.
-- Keeping the invoice counter and previous hash between runs: store them yourself, per e-invoicing unit.
 
 Issues and pull requests are welcome.
 

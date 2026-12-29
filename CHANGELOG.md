@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- `InvoiceChain` keeps the invoice counter and the previous invoice hash of a unit. It saves each signed invoice in one
+  step with its counter value, so that a crash leaves no gap and no counter value is used twice.
+- `FileChainStore` keeps a chain in a folder, which several processes can use at the same time. `ChainStore` has two
+  functions, to keep it in a database instead.
+
 ## 0.6.0
 
 - Invoices in another currency: `currency` takes the ISO 4217 codes that ZATCA accepts (`CURRENCY_CODES`), and

@@ -1,5 +1,7 @@
 export type * from './types.js';
 export { buildInvoice, signInvoice, generateKeyPair } from './invoice.js';
+export { InvoiceChain, ChainError, type ChainInvoice, type ChainEntry, type ChainStore } from './chain.js';
+export { FileChainStore } from './file-store.js';
 export { validateInvoice, computeTotals, InvoiceValidationError } from './validate.js';
 export { encodeQr, decodeQr, type QrFields, type DecodedQr } from './qr.js';
 export { parseCertificate, normalizeCertificate, type CertificateInfo } from './certificate.js';

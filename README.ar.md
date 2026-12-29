@@ -24,6 +24,7 @@
 - [نسبة الصفر والإعفاء وخارج نطاق الضريبة](#نسبة-الصفر-والإعفاء-وخارج-نطاق-الضريبة)
 - [فحص الفاتورة قبل إصدارها](#فحص-الفاتورة-قبل-إصدارها)
 - [التسجيل لدى الهيئة](#التسجيل-لدى-الهيئة)
+- [عداد الفواتير وبصمة الفاتورة السابقة](#عداد-الفواتير-وبصمة-الفاتورة-السابقة)
 - [إرسال الفواتير واعتمادها](#إرسال-الفواتير-واعتمادها)
 - [دوال المكتبة](#دوال-المكتبة)
 - [ما لا تدعمه المكتبة بعد](#ما-لا-تدعمه-المكتبة-بعد)
@@ -101,7 +102,7 @@ const invoice = signInvoice(
 
 invoice.xml; // ملف الفاتورة الموقّع، جاهز للإرسال إلى الهيئة
 invoice.qr; // محتوى رمز الاستجابة السريعة الذي تطبعه على الإيصال
-invoice.invoiceHash; // احفظ هذه البصمة: تحتاجها الفاتورة التالية
+invoice.invoiceHash; // بصمة الفاتورة، وتحتاجها الفاتورة التالية
 invoice.totals; // { taxExclusive: '3636.50', vat: '545.48', taxInclusive: '4181.98', ... }
 ```
 
@@ -109,7 +110,7 @@ invoice.totals; // { taxExclusive: '3636.50', vat: '545.48', taxInclusive: '4181
 
 والتوقيع بمعيار XAdES وخوارزمية ECDSA (secp256k1)، كما تطلب الهيئة.
 
-بعد كل فاتورة احفظ `icv` و `invoiceHash` عندك. الفاتورة التالية تأخذ `icv` أكبر بواحد، وتأخذ في `pih` بصمة هذه الفاتورة.
+الفاتورة التالية تأخذ `icv` أكبر بواحد، وتأخذ في `pih` بصمة هذه الفاتورة. ويمكن أن تحفظهما `InvoiceChain` عنك، كما في [عداد الفواتير وبصمة الفاتورة السابقة](#عداد-الفواتير-وبصمة-الفاتورة-السابقة).
 
 ## الفاتورة الضريبية والإشعارات
 
@@ -358,18 +359,64 @@ const production = await zatca.requestProductionCsid(compliance, compliance.requ
 
 البيئات ثلاث: `sandbox` هي بوابة المطورين، و `simulation` هي بيئة المحاكاة، و `production` هي بيئة الإنتاج. تختار `createCsr` قالب الشهادة المناسب لكل بيئة، وتفحص الحقول أولًا. وإذا وجدت خطأً أوقفت العمل بالخطأ `CsrValidationError`، ومعه قائمة الأخطاء.
 
+## عداد الفواتير وبصمة الفاتورة السابقة
+
+تطلب الهيئة أن تكون كل فواتير الوحدة وإشعاراتها في سلسلة واحدة. لكل فاتورة رقم في العداد (`icv`) يزيد بواحد، وفيها بصمة الفاتورة التي قبلها (`pih`). ولا يجوز أن يكون في العداد فراغ، ولا أن يتكرر فيه رقم. تحفظ `InvoiceChain` الاثنين عنك:
+
+```ts
+import { FileChainStore, InvoiceChain } from 'fawtara';
+
+const signer = { certificate: production.binarySecurityToken, privateKey };
+const chain = new InvoiceChain(new FileChainStore('/var/lib/my-app/pos-001')); // مجلد لكل وحدة
+
+// مرة واحدة فقط، عند بدء الوحدة. وإذا أصدرت الوحدة فواتير من قبل، فاكتب آخر فاتورة:
+// await chain.start({ icv: 120, invoiceHash: '...' });
+await chain.start();
+
+// ثم لكل فاتورة، من غير العداد والبصمة
+const invoice = await chain.sign(input, signer);
+invoice.icv; // 1
+```
+
+- تُحفظ الفاتورة الموقّعة كاملة مع رقمها في خطوة واحدة، قبل أن تصل إليك. فإذا توقف البرنامج فجأة، أكملت السلسلة بعده دون فراغ. والفاتورة التي فيها خطأ لا تأخذ رقمًا.
+- إذا توقف برنامجك قبل أن يحفظ آخر فاتورة أو يرسلها، فستجدها في <code dir="ltr">(await chain.last())?.invoice</code>. أرسلها كما هي، ولا توقّعها مرة أخرى.
+- إذا رفضت الهيئة فاتورة، فصحّحها ووقّعها فاتورة جديدة، لأن المرفوضة تحتفظ برقمها. وإذا انقطعت الشبكة أو انتهت المهلة، فأرسل الفاتورة نفسها مرة أخرى.
+- يمكن لعدة برامج على الحاسوب نفسه أن تستعمل المجلد نفسه. وإذا كان المجلد فارغًا، توقفت `sign` بخطأ ولم تبدأ العد من 1، كما يحدث في حاوية (container) ليس لها قرص دائم.
+- ضع المجلد في مكان لا يستطيع المستخدمون تغييره، واحتفظ بنسخة احتياطية منه. ولا تكمل أبدًا من نسخة قديمة، لأن الأرقام ستتكرر.
+
+ولتحفظ السلسلة في قاعدة بيانات، اكتب دالتي `ChainStore`. والمفتاح الأساسي في الجدول يضمن ألا يأخذ حاسوبان الرقم نفسه. وهذا مثال مع PostgreSQL:
+
+```ts
+import { InvoiceChain, type ChainStore } from 'fawtara';
+
+// CREATE TABLE invoice_chain (unit text, icv integer, entry text NOT NULL, PRIMARY KEY (unit, icv))
+const postgresStore = (unit: string): ChainStore => ({
+  async last() {
+    const { rows } = await db.query('SELECT entry FROM invoice_chain WHERE unit = $1 ORDER BY icv DESC LIMIT 1', [unit]);
+    return rows[0] && JSON.parse(rows[0].entry);
+  },
+  async append(entry) {
+    const { rowCount } = await db.query(
+      'INSERT INTO invoice_chain (unit, icv, entry) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [unit, entry.icv, JSON.stringify(entry)],
+    );
+    return rowCount === 1;
+  },
+});
+
+const chain = new InvoiceChain(postgresStore('POS-001'));
+```
+
 ## إرسال الفواتير واعتمادها
 
 ```ts
-const signer = { certificate: production.binarySecurityToken, privateKey };
-
 // الفاتورة المبسطة: أرسلها خلال 24 ساعة
-const reported = await zatca.reportInvoice(production, signInvoice(simplified, signer));
+const reported = await zatca.reportInvoice(production, await chain.sign(simplified, signer));
 reported.accepted; // هل قبلتها الهيئة
 reported.status; // 'REPORTED' أو 'NOT_REPORTED'
 
 // الفاتورة الضريبية: خذ اعتماد الهيئة قبل أن ترسلها إلى المشتري
-const cleared = await zatca.clearInvoice(production, signInvoice(standard, signer));
+const cleared = await zatca.clearInvoice(production, await chain.sign(standard, signer));
 cleared.clearedInvoice; // الملف الذي ختمته الهيئة: احفظه وأرسله إلى المشتري
 ```
 
@@ -385,6 +432,8 @@ cleared.clearedInvoice; // الملف الذي ختمته الهيئة: احفظ
 | الدالة | عملها |
 | --- | --- |
 | <code dir="ltr">signInvoice(input, signer, options?)</code> | تبني الفاتورة، وتحسب بصمتها، وتوقّعها، وتضيف رمز الاستجابة السريعة (المرحلة الثانية). |
+| <code dir="ltr">new InvoiceChain(store)</code> | تحفظ عداد الوحدة وبصمة الفاتورة السابقة. فيها `start` و `sign` و `last`. |
+| <code dir="ltr">new FileChainStore(folder)</code> | تحفظ السلسلة في مجلد، وفيه ملف لكل فاتورة. وتقرأ <code dir="ltr">get(icv)</code> فاتورة واحدة منه. |
 | <code dir="ltr">buildInvoice(input, options?)</code> | تبني ملف الفاتورة دون توقيع، وتحسب بصمته. |
 | <code dir="ltr">validateInvoice(input, options?)</code> | تفحص الفاتورة، وتعيد <code dir="ltr">{ valid, issues, warnings }</code>. |
 | <code dir="ltr">computeTotals(input, options?)</code> | تحسب مجاميع البنود، والضريبة لكل فئة، ومجاميع الفاتورة. |
@@ -405,8 +454,8 @@ cleared.clearedInvoice; // الملف الذي ختمته الهيئة: احفظ
 
 ## ما لا تدعمه المكتبة بعد
 
-- التوريدات المستمرة، والمعاملات مع الجهات الحكومية (B2G).
-- حفظ عداد الفواتير والبصمة السابقة بين تشغيل وآخر: احفظهما أنت، لكل وحدة تصدر الفواتير.
+- التوريدات المستمرة.
+- المعاملات مع الجهات الحكومية (B2G).
 
 نرحب بالمشكلات والاقتراحات في [صفحة المشكلات](https://github.com/seifeddineamireche/fawtara/issues)، وبطلبات الدمج. ويمكنك أن تكتب بالعربية.
 
