@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Invoices in another currency: `currency` takes the ISO 4217 codes that ZATCA accepts (`CURRENCY_CODES`), and
   `exchangeRate` is the value of one unit in riyals. The XML states the rate and the VAT total in riyals. `computeTotals`
