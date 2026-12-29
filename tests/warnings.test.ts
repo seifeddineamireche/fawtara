@@ -24,6 +24,34 @@ describe('warnings', () => {
     assert.deepEqual(warnings(standardInvoice()), []);
   });
 
+  it('point out VAT numbers with a wrong check digit', () => {
+    const sellerVat = (vatNumber: string) => warnings(simplifiedInvoice({ seller: { ...seller, vatNumber } }));
+    const digits = [...seller.vatNumber];
+    // Every other digit in the first ten places, and two neighbours that changed places.
+    for (let i = 1; i < 10; i++) {
+      for (let digit = 0; digit < 10; digit++) {
+        const typed = digits.map((d, at) => (at === i ? digit : d)).join('');
+        assert.deepEqual(sellerVat(typed), typed === seller.vatNumber ? [] : ['FAWTARA-VAT-NUMBER seller.vatNumber'], typed);
+      }
+    }
+    assert.deepEqual(sellerVat('312354678600003'), ['FAWTARA-VAT-NUMBER seller.vatNumber']);
+    // The check digit is 0 when the calculation gives 0 or 10.
+    assert.deepEqual([sellerVat('300000200000003'), sellerVat('300000300000003')], [[], []]);
+    const buyer = { ...standardInvoice().buyer!, vatNumber: '300000000000003' };
+    assert.deepEqual(warnings(standardInvoice({ buyer })), ['FAWTARA-VAT-NUMBER buyer.vatNumber']);
+  });
+
+  it("accept the VAT numbers of ZATCA's samples", () => {
+    const buyer = { ...standardInvoice().buyer!, vatNumber: '399999999800003' };
+    assert.deepEqual(warnings(standardInvoice({ seller: { ...seller, vatNumber: '399999999900003' }, buyer })), []);
+  });
+
+  it('leave out VAT numbers that are refused or empty', () => {
+    const result = validateInvoice(simplifiedInvoice({ seller: { ...seller, vatNumber: '31234567' } }), { now: NOW });
+    assert.deepEqual([result.issues.map((i) => i.code), result.warnings], [['BR-KSA-40'], []]);
+    assert.deepEqual(warnings(simplifiedInvoice({ buyer: { vatNumber: '' } })), []);
+  });
+
   it('check the format of identification numbers', () => {
     assert.deepEqual(sellerId('CRN', '101001000'), ['BR-KSA-F-08 seller.id.value']);
     assert.deepEqual(sellerId('CRN', '101001000A'), ['BR-KSA-F-08 seller.id.value']);

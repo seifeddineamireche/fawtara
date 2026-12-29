@@ -52,11 +52,13 @@ describe('discounts and charges on the whole invoice', () => {
   it('lowers and raises the taxable amount', () => {
     const t = totals({ lines: [shirt], discounts: [{ percent: 10 }], charges: [{ amount: '25.00', reasonCode: 'DL' }] });
     assert.deepEqual(t, {
+      currency: 'SAR',
       lineExtension: '100.00',
       discounts: '10.00',
       charges: '25.00',
       taxExclusive: '115.00',
       vat: '17.25',
+      vatInSar: '17.25',
       taxInclusive: '132.25',
       prepaid: '0.00',
       payable: '132.25',

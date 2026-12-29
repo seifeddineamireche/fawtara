@@ -9,7 +9,7 @@ export interface QrFields {
   timestamp: string;
   /** Tag 4: invoice total including VAT, for example "1150.00". After a prepayment, it is the amount that is left to pay. */
   total: string;
-  /** Tag 5: VAT total, for example "150.00". */
+  /** Tag 5: VAT total, for example "150.00". On an invoice in another currency it is in that currency, like tag 4. */
   vatTotal: string;
   /** Tag 6 (Phase 2): invoice hash, base64. */
   invoiceHash?: string;

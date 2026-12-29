@@ -183,8 +183,17 @@ export interface InvoiceInput {
   icv: number;
   /** Previous invoice hash, base64 (KSA-13). Use GENESIS_PIH for the first invoice. */
   pih: string;
-  /** Only "SAR" is supported in this version. */
-  currency?: 'SAR';
+  /**
+   * ISO 4217 code of the currency of all amounts in this input, for example "USD" (BT-5). Defaults to "SAR". ZATCA
+   * accepts at most 2 decimals in every currency, also in those with 3, such as the Kuwaiti dinar.
+   */
+  currency?: string;
+  /**
+   * How many riyals one unit of `currency` is worth, for example "3.75" for US dollars, up to 10 decimals (KSA-39).
+   * Required when the currency is not "SAR": the VAT total is also stated in riyals. The VAT regulations ask for the
+   * daily rate of the Saudi Central Bank on the date the tax becomes due.
+   */
+  exchangeRate?: Decimal;
   seller: Seller;
   buyer?: Buyer;
   lines: InvoiceLineInput[];
@@ -221,7 +230,10 @@ export interface ValidationResult {
   valid: boolean;
   /** Reasons to refuse the invoice. */
   issues: ValidationIssue[];
-  /** What ZATCA accepts but warns about, for example a commercial registration number with a missing digit. */
+  /**
+   * What ZATCA accepts but warns about, for example a commercial registration number with a missing digit, and VAT
+   * numbers that look mistyped (FAWTARA-VAT-NUMBER).
+   */
   warnings: ValidationIssue[];
 }
 
@@ -262,6 +274,8 @@ export interface VatBreakdown {
 }
 
 export interface InvoiceTotals {
+  /** Currency of all amounts, except `vatInSar` (BT-5). */
+  currency: string;
   /** Sum of line net amounts (BT-106). */
   lineExtension: string;
   /** Sum of the discounts on the whole invoice (BT-107). Discounts on lines are already in the line net amounts. */
@@ -272,6 +286,8 @@ export interface InvoiceTotals {
   taxExclusive: string;
   /** Total VAT (BT-110). */
   vat: string;
+  /** Total VAT in riyals (BT-111): `vat` × `exchangeRate`. The same as `vat` for an invoice in riyals. */
+  vatInSar: string;
   /** Total with VAT (BT-112). */
   taxInclusive: string;
   /** Sum of the prepayments, including VAT (BT-113). */
@@ -304,7 +320,7 @@ export interface BuiltInvoice {
   invoiceHash: string;
   uuid: string;
   totals: InvoiceTotals;
-  /** What ZATCA is expected to warn about. The same as `warnings` of `validateInvoice`. */
+  /** What ZATCA is expected to warn about, and more. The same as `warnings` of `validateInvoice`. */
   warnings: ValidationIssue[];
 }
 

@@ -1,6 +1,7 @@
 import {
   BUYER_ID_SCHEMES,
   CHARGE_REASONS,
+  CURRENCY_CODES,
   DISCOUNT_REASONS,
   DOCUMENT_TYPE_CODES,
   EXEMPTION_REASONS,
@@ -8,7 +9,7 @@ import {
   SELLER_ID_SCHEMES,
   TRANSACTION_TYPES,
 } from './codes.js';
-import { divRoundHalfUp, formatScaled, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE, toScaled } from './decimal.js';
+import { divRoundHalfUp, EXCHANGE_RATE_SCALE, formatScaled, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE, toScaled } from './decimal.js';
 import type {
   Address,
   ChargeInput,
@@ -76,6 +77,9 @@ export interface NormalizedPrepayment extends NormalizedBreakdown {
 export interface Analysis {
   issues: ValidationIssue[];
   warnings: ValidationIssue[];
+  currency: string;
+  /** Riyals for one unit of the currency. Null for an invoice in riyals. */
+  exchangeRate: bigint | null;
   lines: NormalizedLine[];
   adjustments: InvoiceAdjustment[];
   prepayments: NormalizedPrepayment[];
@@ -85,6 +89,7 @@ export interface Analysis {
   charges: bigint;
   taxExclusive: bigint;
   vat: bigint;
+  vatInSar: bigint;
   /** Sum of the prepayments, including VAT. */
   prepaid: bigint;
 }
@@ -103,6 +108,7 @@ const UNIT_CODE = /^[A-Z0-9]{1,3}$/;
 // Characters that are not allowed in XML 1.0 documents.
 const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
 const HUNDRED_PERCENT = 100n * 10n ** BigInt(RATE_SCALE);
+const ONE_TO_ONE = 10n ** BigInt(EXCHANGE_RATE_SCALE);
 const VAT_CATEGORIES: readonly VatCategory[] = ['S', 'Z', 'E', 'O'];
 const DEFAULT_STANDARD_RATE = 1500n;
 const STANDARD_RATES: readonly bigint[] = [DEFAULT_STANDARD_RATE, 500n];
@@ -311,9 +317,6 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
   if (typeof input.pih !== 'string' || input.pih.length === 0 || !BASE64.test(input.pih)) {
     c.add('BR-KSA-61', 'pih', 'Previous invoice hash must be a base64 string. Use GENESIS_PIH for the first invoice.');
   }
-  if (input.currency !== undefined && input.currency !== 'SAR') {
-    c.add('FAWTARA-CURRENCY', 'currency', 'Only SAR invoices are supported in this version.');
-  }
   c.text(input.note, 'note', false, 'BR-KSA-F-01', 'Note');
   checkTransactionTypes(c, input);
 
@@ -350,6 +353,28 @@ function checkHeader(c: IssueCollector, input: InvoiceInput, options: ValidateOp
     c.text(input.billingReference, 'billingReference', false, 'BR-KSA-56', 'Billing reference');
     c.text(input.noteReason, 'noteReason', false, 'BR-KSA-17', 'Note reason');
   }
+}
+
+/** Checks the currency and the exchange rate. An invoice in riyals has no rate. */
+function analyzeCurrency(c: IssueCollector, input: InvoiceInput): Pick<Analysis, 'currency' | 'exchangeRate'> {
+  const { currency = 'SAR', exchangeRate: given } = input;
+  if (!CURRENCY_CODES.has(currency)) {
+    c.add('BR-CL-04', 'currency', 'Currency must be an ISO 4217 code that ZATCA accepts, in capital letters, for example "USD".');
+    return { currency, exchangeRate: null };
+  }
+  const exchangeRate = toScaled(given, EXCHANGE_RATE_SCALE);
+  if (currency === 'SAR') {
+    if (given !== undefined && exchangeRate !== ONE_TO_ONE) {
+      c.add('FAWTARA-EXCHANGE-RATE', 'exchangeRate', 'An invoice in SAR has no exchange rate. Leave it out, or set the currency.');
+    }
+    return { currency, exchangeRate: null };
+  }
+  if (given === undefined) {
+    c.add('BR-53', 'exchangeRate', `The VAT total must also be stated in SAR: give the value of 1 ${currency} in SAR.`);
+  } else if (exchangeRate === null || exchangeRate === 0n) {
+    c.add('FAWTARA-EXCHANGE-RATE', 'exchangeRate', 'Exchange rate must be a positive number with at most 10 decimals, for example "3.75".');
+  }
+  return { currency, exchangeRate };
 }
 
 /** ZATCA rule ids for the discounts and charges of a line and of the whole invoice. */
@@ -777,6 +802,8 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
     return {
       issues: c.issues,
       warnings: [],
+      currency: 'SAR',
+      exchangeRate: null,
       lines: [],
       adjustments: [],
       prepayments: [],
@@ -786,10 +813,12 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
       charges: 0n,
       taxExclusive: 0n,
       vat: 0n,
+      vatInSar: 0n,
       prepaid: 0n,
     };
   }
   checkHeader(c, input, options);
+  const { currency, exchangeRate } = analyzeCurrency(c, input);
   checkSeller(c, input);
   checkBuyer(c, input);
   const issuesBeforeLines = c.issues.length;
@@ -803,10 +832,17 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
   const taxExclusive = lineExtension - discounts + charges;
   const vat = breakdown.reduce((sum, b) => sum + b.tax, 0n);
   const prepaid = prepayments.reduce((sum, p) => sum + p.taxable + p.tax, 0n);
+  const vatInSar = exchangeRate === null ? vat : divRoundHalfUp(vat * exchangeRate, ONE_TO_ONE);
   const warnings = findWarnings(input, c.issues, options.now ?? new Date());
+  if (c.issues.length === 0 && exchangeRate !== null && vat > 0n && vat === vatInSar) {
+    const message = `The VAT total is the same in ${currency} and in SAR. Check the exchange rate.`;
+    warnings.push({ code: 'BR-KSA-97', field: 'exchangeRate', message });
+  }
   return {
     issues: c.issues,
     warnings,
+    currency,
+    exchangeRate,
     lines,
     adjustments,
     prepayments,
@@ -816,6 +852,7 @@ export function analyzeInvoice(input: InvoiceInput, options: ValidateOptions = {
     charges,
     taxExclusive,
     vat,
+    vatInSar,
     prepaid,
   };
 }
@@ -830,11 +867,13 @@ export function totalsFromAnalysis(a: Analysis): InvoiceTotals {
   const money = (v: bigint) => formatScaled(v, MONEY_SCALE);
   const taxInclusive = a.taxExclusive + a.vat;
   return {
+    currency: a.currency,
     lineExtension: money(a.lineExtension),
     discounts: money(a.discounts),
     charges: money(a.charges),
     taxExclusive: money(a.taxExclusive),
     vat: money(a.vat),
+    vatInSar: money(a.vatInSar),
     taxInclusive: money(taxInclusive),
     prepaid: money(a.prepaid),
     payable: money(taxInclusive - a.prepaid),

@@ -85,7 +85,7 @@ export const NOW = new Date('2026-12-21T09:00:00Z');
 
 export const seller: Seller = {
   name: 'مؤسسة فوترة التجريبية',
-  vatNumber: '312345678900003',
+  vatNumber: '312345678600003',
   id: { scheme: 'CRN', value: '1010010000' },
   address: {
     street: 'طريق الملك فهد',
@@ -125,7 +125,7 @@ export function standardInvoice(overrides: Partial<InvoiceInput> = {}): InvoiceI
     paymentMeansCode: '42',
     buyer: {
       name: 'شركة المشتري المحدودة',
-      vatNumber: '300000000000003',
+      vatNumber: '300000000200003',
       address: {
         street: 'شارع التحلية',
         buildingNumber: '1111',
@@ -240,9 +240,20 @@ export function checkAmounts(xml: string): void {
     equal('BR-CO-17', halalas(subtotal, 'cbc:TaxAmount'), Math.floor((amount * rate + 50) / 100));
   }
 
+  const [inSar, withSubtotals] = blocks(header, 'cac:TaxTotal');
+  equal('BR-KSA-EN16931-08/09', Number(inSar!.includes('<cac:TaxSubtotal>')) * 2 + Number(withSubtotals!.includes('<cac:TaxSubtotal>')), 1);
+  const currencies = [...xml.matchAll(/ currencyID="([^"]*)"/g)].map((m) => m[1]!);
+  const currency = value(xml, 'cbc:DocumentCurrencyCode')!;
+  equal('BR-53', Number(inSar!.includes('currencyID="SAR"')), 1);
+  equal('BR-KSA-CL-02', currencies.filter((c) => c !== currency).length, currency === 'SAR' ? 0 : 1);
+  equal('BR-KSA-87', blocks(header, 'cac:TaxExchangeRate').length, currency === 'SAR' ? 0 : 1);
+
   const totals = blocks(header, 'cac:LegalMonetaryTotal')[0]!;
   const vat = subtotals.reduce((total, s) => total + halalas(s, 'cbc:TaxAmount'), 0);
-  equal('BR-CO-14', halalas(blocks(header, 'cac:TaxTotal')[0]!, 'cbc:TaxAmount'), vat);
+  equal('BR-CO-14', halalas(withSubtotals!, 'cbc:TaxAmount'), vat);
+  const [whole, decimals = ''] = (value(header, 'cbc:CalculationRate') ?? '1').split('.');
+  const scale = 10n ** BigInt(decimals.length);
+  equal('BT-111', halalas(inSar!, 'cbc:TaxAmount'), Number((BigInt(vat) * BigInt(whole! + decimals) * 2n + scale) / (scale * 2n)));
   equal('BR-CO-10', halalas(totals, 'cbc:LineExtensionAmount'), lines.reduce((total, l) => total + halalas(l, 'cbc:LineExtensionAmount'), 0));
   equal('BR-CO-11', halalas(totals, 'cbc:AllowanceTotalAmount'), sum(documentLevel, false));
   equal('BR-CO-12', halalas(totals, 'cbc:ChargeTotalAmount'), sum(documentLevel, true));

@@ -142,10 +142,6 @@ describe('validateInvoice', () => {
   it('rejects characters XML cannot carry', () => {
     assert.ok(codes(simplifiedInvoice({ note: 'bad\u0001text' })).includes('FAWTARA-XML-CHAR'));
   });
-
-  it('only supports SAR', () => {
-    assert.ok(codes(simplifiedInvoice({ currency: 'USD' as never })).includes('FAWTARA-CURRENCY'));
-  });
 });
 
 describe('computeTotals', () => {

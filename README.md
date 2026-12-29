@@ -15,9 +15,9 @@ It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR cod
 
 ## Checked against the official ZATCA SDK
 
-[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs sixteen sample invoices with fawtara and runs
-them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of 28 December 2026 with SDK
-**238-R3.4.9** on Java 17: **16 of 16 invoices passed.**
+[`scripts/zatca-sdk-check.mjs`](scripts/zatca-sdk-check.mjs) signs twenty sample invoices with fawtara and runs
+them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK). Results of 29 December 2026 with SDK
+**238-R3.4.9** on Java 17: **20 of 20 invoices passed.**
 
 | Sample | Kind | XSD | EN 16931 | KSA | QR | Signature | PIH |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -37,6 +37,10 @@ them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK).
 | `simplified-prepayment` | Simplified invoice for a prepayment | passed | passed | passed | passed | passed | passed |
 | `standard-after-prepayment` | Final invoice, one prepayment deducted | passed | passed | passed | not checked | not checked | passed |
 | `simplified-after-prepayments` | Final invoice, three prepayments with other VAT rates | passed | passed | passed | passed | passed | passed |
+| `standard-usd` | Invoice in US dollars, example 3 of ZATCA's VAT invoicing guideline | passed | passed | passed | not checked | not checked | passed |
+| `simplified-usd` | Discounts and a charge in US dollars | passed | passed | passed | passed | passed | passed |
+| `standard-export-eur` | Export invoice in euros | passed | passed | passed | not checked | not checked | passed |
+| `simplified-usd-after-prepayment` | Final invoice in US dollars, one prepayment deducted | passed | passed | passed | passed | passed | passed |
 
 - The SDK checks the QR code and the signature of simplified invoices only.
 - The KSA rules give one warning on the simplified samples, `BR-KSA-98` (report within 24 hours), because the sample
@@ -44,7 +48,7 @@ them through the official [ZATCA SDK](https://sandbox.zatca.gov.sa/downloadSDK).
 - The invoices were signed with a throwaway self-signed test certificate, not one issued by ZATCA (see below).
 - ZATCA's readme asks for **Java 11 to 14**, because newer versions have no secp256k1 support: the SDK then logs
   `Curve not supported: secp256k1` and rejects every signature value. On these versions, the script tells Java to use
-  the Bouncy Castle library that the SDK already contains. The samples without prepayments also passed on Java 11.
+  the Bouncy Castle library that the SDK already contains. The first twelve samples also passed on Java 11.
 
 To run the check yourself, download the SDK, then:
 
@@ -144,7 +148,7 @@ const invoice = signInvoice(
     seller,
     buyer: {
       name: 'شركة المشتري المحدودة',
-      vatNumber: '300000000000003',
+      vatNumber: '399999999800003',
       address: {
         street: 'شارع التحلية',
         buildingNumber: '1111',
@@ -242,6 +246,33 @@ totals.payable; // '1725.00': this is also the total in the QR code
   ZATCA asks for a credit note for it.
 - Prepayments can be deducted from invoices only, not from credit notes, debit notes or other prepayment invoices.
 
+## Invoices in another currency
+
+The amounts can be in another currency. ZATCA wants the VAT total in riyals too, so give the value of one unit of the
+currency in riyals:
+
+```ts
+const input = {
+  // ...
+  currency: 'USD', // ISO 4217 code; 'SAR' when left out
+  exchangeRate: '3.75', // 1 USD = 3.75 SAR
+  lines: [{ name: 'مواد كيميائية صناعية', quantity: 1250, unitPrice: '40.00' }],
+};
+const totals = computeTotals(input);
+totals.payable; // '57500.00' (USD)
+totals.vat; // '7500.00' (USD)
+totals.vatInSar; // '28125.00': state it on the printed invoice
+```
+
+- fawtara does not look up exchange rates. The VAT regulations ask for the daily rate of the Saudi Central Bank on the date
+  the tax becomes due.
+- The XML states the rate and the VAT total in riyals. All other amounts are in the currency of the invoice, also those of
+  discounts, charges and prepayments.
+- ZATCA accepts at most 2 decimals in every currency, also for the dinars of Kuwait and Bahrain and the rial of Oman.
+- `CURRENCY_CODES` lists the currencies. Newer codes that ZATCA's rules refuse, such as `MRU` and `VES`, are not in it.
+- The VAT total in the QR code is in the currency of the invoice, as ZATCA's security features standard says (BT-110). The
+  `-qr` command of ZATCA's SDK writes it in riyals. The SDK accepts both.
+
 ## Export, summary, nominal, third party and self-billed invoices
 
 ```ts
@@ -288,10 +319,17 @@ return them too. They cover:
 - identification numbers that do not look right: CRN, 700, TIN, national ID and iqama numbers of the wrong length or with
   the wrong first digit, and made up numbers such as 1234567890;
 - simplified invoices issued more than 24 hours ago;
-- texts that are longer than ZATCA's limits, and item names shorter than 3 characters.
+- texts that are longer than ZATCA's limits, and item names shorter than 3 characters;
+- a VAT total that is the same in riyals as in the other currency of the invoice, as after a wrong exchange rate.
 
-On 27 December 2026 the warnings were compared with the rule files of ZATCA SDK 238-R3.4.9 on more than 5,800 made-up
-invoices. They were the same, except for one invoice that passed the 24 hour limit while the check was running.
+There is one warning that ZATCA does not give: `FAWTARA-VAT-NUMBER`, for a seller or buyer VAT number that looks mistyped.
+The 10th digit is a check digit. No official source says how to work it out, but
+[Mohamed Abdelbaky](https://github.com/Mabdelbaky1-lab/saudi-vat-check) found the calculation from numbers that companies
+publish. The two numbers of ZATCA's samples have a wrong check digit and get no warning.
+
+On 27 December 2026 the warnings of version 0.4.0 were compared with the rule files of ZATCA SDK 238-R3.4.9 on more
+than 5,800 made-up invoices. They were the same, except for one invoice that passed the 24 hour limit while the check
+was running.
 
 ## Onboarding: CSR and certificates (CSIDs)
 
@@ -367,13 +405,13 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | `new ZatcaClient({ environment })` | `requestComplianceCsid`, `checkCompliance`, `requestProductionCsid`, `renewProductionCsid`, `reportInvoice`, `clearInvoice`. |
 | `GENESIS_PIH` | Previous invoice hash for the first invoice. |
 | `EXEMPTION_REASONS`, `DISCOUNT_REASONS`, `CHARGE_REASONS` | The reason codes with their texts. |
+| `CURRENCY_CODES` | The currencies an invoice can be in. |
 
-Amounts are given as decimal strings or numbers and computed on integer halalas (no floating point errors).
+Amounts are given as decimal strings or numbers and computed on integers (no floating point errors).
 Line and category VAT are rounded half up to 2 decimals.
 
 ## Not supported yet
 
-- Currencies other than SAR.
 - Continuous supply and B2G transaction types.
 - Keeping the invoice counter and previous hash between runs: store them yourself, per e-invoicing unit.
 

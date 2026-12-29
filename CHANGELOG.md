@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Invoices in another currency: `currency` takes the ISO 4217 codes that ZATCA accepts (`CURRENCY_CODES`), and
+  `exchangeRate` is the value of one unit in riyals. The XML states the rate and the VAT total in riyals. `computeTotals`
+  returns `currency` and `vatInSar`. The XML of invoices in riyals does not change.
+- An unknown currency has the code `BR-CL-04` now, instead of `FAWTARA-CURRENCY`.
+- New warnings: `FAWTARA-VAT-NUMBER` for a VAT number with a wrong check digit, and `BR-KSA-97` for a VAT total that is the
+  same in riyals as in the other currency.
+- The check with ZATCA's SDK has four new samples in dollars and euros.
+
 ## 0.5.0
 
 - Prepayments: invoices of the type `prepayment` (386) for a payment received in advance, and `prepayments` to deduct them

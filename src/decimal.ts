@@ -46,3 +46,4 @@ export function divRoundHalfUp(numerator: bigint, denominator: bigint): bigint {
 export const MONEY_SCALE = 2;
 export const QUANTITY_SCALE = 6;
 export const RATE_SCALE = 2;
+export const EXCHANGE_RATE_SCALE = 10;

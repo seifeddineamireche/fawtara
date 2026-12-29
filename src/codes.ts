@@ -12,6 +12,21 @@ export const SELLER_ID_SCHEMES: readonly SellerIdScheme[] = ['CRN', 'MOM', 'MLS'
 export const BUYER_ID_SCHEMES: readonly BuyerIdScheme[] = ['TIN', 'CRN', 'MOM', 'MLS', '700', 'SAG', 'NAT', 'GCC', 'IQA', 'PAS', 'OTH'];
 export const PAYMENT_MEANS_CODES: readonly PaymentMeansCode[] = ['10', '30', '42', '48', '1'];
 
+/**
+ * Currencies of an invoice: the ISO 4217 codes of national currencies that ZATCA accepts. The list in SDK 238-R3.4.9 has
+ * no codes that came after 2017 (MRU, SLE, STN, VES, XCG, ZWG), and still has some that are no longer in use.
+ */
+export const CURRENCY_CODES: ReadonlySet<string> = new Set(
+  (
+    'AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY ' +
+    'COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ' +
+    'ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK ' +
+    'MNT MOP MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR ' +
+    'SBD SCR SDG SEK SGD SHP SOS SRD SSP SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VND VUV ' +
+    'WST XAF XCD XOF XPF YER ZAR ZMW'
+  ).split(' '),
+);
+
 export const DOCUMENT_TYPE_CODES: Record<DocumentType, '388' | '386' | '381' | '383'> = {
   invoice: '388',
   prepayment: '386',

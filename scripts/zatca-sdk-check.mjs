@@ -108,6 +108,10 @@ const sdkCases = [
   'simplified-prepayment',
   'standard-after-prepayment',
   'simplified-after-prepayments',
+  'standard-usd',
+  'simplified-usd',
+  'standard-export-eur',
+  'simplified-usd-after-prepayment',
 ];
 const cases = Object.fromEntries(sdkCases.map((name) => [name, { ...base, ...samples[name] }]));
 

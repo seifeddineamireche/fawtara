@@ -1,5 +1,5 @@
 import { DOCUMENT_TYPE_CODES, transactionCode } from './codes.js';
-import { formatScaled, formatScaledMinimal, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE } from './decimal.js';
+import { EXCHANGE_RATE_SCALE, formatScaled, formatScaledMinimal, MONEY_SCALE, QUANTITY_SCALE, RATE_SCALE } from './decimal.js';
 import type { Address, InvoiceInput, VatCategory } from './types.js';
 import type { Adjustment, Analysis, NormalizedPrepayment } from './validate.js';
 import { el, text, type XmlElement, type XmlNode } from './xml.js';
@@ -11,7 +11,8 @@ export const NS = {
   ext: 'urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2',
 } as const;
 
-const CURRENCY = 'SAR';
+/** Currency of the VAT return (BT-6). Must be SAR (BR-KSA-EN16931-02). */
+const TAX_CURRENCY = 'SAR';
 
 /** Nodes added when the invoice is signed. They are excluded from the invoice hash. */
 export interface SignatureSlots {
@@ -24,8 +25,10 @@ function optional(name: string, value: string | undefined): XmlElement | null {
   return value !== undefined && value.trim() !== '' ? text(name, value.trim()) : null;
 }
 
-function amount(name: string, value: bigint): XmlElement {
-  return text(name, formatScaled(value, MONEY_SCALE), { currencyID: CURRENCY });
+type AmountWriter = (name: string, value: bigint) => XmlElement;
+
+function amountIn(currency: string): AmountWriter {
+  return (name, value) => text(name, formatScaled(value, MONEY_SCALE), { currencyID: currency });
 }
 
 function vatScheme(): XmlElement {
@@ -82,7 +85,7 @@ function customerParty(input: InvoiceInput): XmlElement {
 }
 
 /** Discount or charge of a line, or of the whole invoice when `vat` is given. */
-function allowanceCharge(a: Adjustment, vat?: { category: VatCategory; rate: bigint }): XmlElement {
+function allowanceCharge(amount: AmountWriter, a: Adjustment, vat?: { category: VatCategory; rate: bigint }): XmlElement {
   return el(
     'cac:AllowanceCharge',
     null,
@@ -102,7 +105,7 @@ function allowanceCharge(a: Adjustment, vat?: { category: VatCategory; rate: big
  * The extra invoice line that deducts a prepayment (XML implementation standard, 9.5). The line itself is worth zero.
  * The amounts to deduct are in the subtotal of its TaxTotal.
  */
-function prepaymentLine(p: NormalizedPrepayment, id: number): XmlElement {
+function prepaymentLine(amount: AmountWriter, p: NormalizedPrepayment, id: number): XmlElement {
   const rate = formatScaled(p.rate, RATE_SCALE);
   return el(
     'cac:InvoiceLine',
@@ -157,6 +160,7 @@ function prepaymentLine(p: NormalizedPrepayment, id: number): XmlElement {
 export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string, slots?: SignatureSlots): XmlElement {
   const type = input.type ?? 'invoice';
   const rate = (v: bigint) => formatScaled(v, RATE_SCALE);
+  const amount = amountIn(a.currency);
   const isNote = type === 'credit-note' || type === 'debit-note';
 
   return el(
@@ -170,8 +174,8 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
     text('cbc:IssueTime', input.issueTime),
     text('cbc:InvoiceTypeCode', DOCUMENT_TYPE_CODES[type], { name: transactionCode(input.kind, input.transaction) }),
     optional('cbc:Note', input.note),
-    text('cbc:DocumentCurrencyCode', CURRENCY),
-    text('cbc:TaxCurrencyCode', CURRENCY),
+    text('cbc:DocumentCurrencyCode', a.currency),
+    text('cbc:TaxCurrencyCode', TAX_CURRENCY),
     isNote && input.billingReference
       ? el('cac:BillingReference', null, el('cac:InvoiceDocumentReference', null, text('cbc:ID', input.billingReference.trim())))
       : null,
@@ -197,8 +201,18 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
           isNote ? optional('cbc:InstructionNote', input.noteReason) : null,
         )
       : null,
-    ...a.adjustments.map((adjustment) => allowanceCharge(adjustment, adjustment)),
-    el('cac:TaxTotal', null, amount('cbc:TaxAmount', a.vat)),
+    ...a.adjustments.map((adjustment) => allowanceCharge(amount, adjustment, adjustment)),
+    a.exchangeRate !== null
+      ? el(
+          'cac:TaxExchangeRate',
+          null,
+          text('cbc:SourceCurrencyCode', a.currency),
+          text('cbc:TargetCurrencyCode', TAX_CURRENCY),
+          text('cbc:CalculationRate', formatScaledMinimal(a.exchangeRate, EXCHANGE_RATE_SCALE)),
+        )
+      : null,
+    // The VAT total in riyals (BT-111) has no subtotals. The one in the currency of the invoice (BT-110) has them.
+    el('cac:TaxTotal', null, amountIn(TAX_CURRENCY)('cbc:TaxAmount', a.vatInSar)),
     el(
       'cac:TaxTotal',
       null,
@@ -239,7 +253,7 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
         text('cbc:ID', String(i + 1)),
         text('cbc:InvoicedQuantity', formatScaledMinimal(line.quantity, QUANTITY_SCALE), { unitCode: line.unitCode }),
         amount('cbc:LineExtensionAmount', line.net),
-        ...line.adjustments.map((adjustment) => allowanceCharge(adjustment)),
+        ...line.adjustments.map((adjustment) => allowanceCharge(amount, adjustment)),
         el('cac:TaxTotal', null, amount('cbc:TaxAmount', line.vat), amount('cbc:RoundingAmount', line.total)),
         el(
           'cac:Item',
@@ -250,6 +264,6 @@ export function buildInvoiceTree(input: InvoiceInput, a: Analysis, uuid: string,
         el('cac:Price', null, amount('cbc:PriceAmount', line.unitPrice)),
       ),
     ),
-    ...a.prepayments.map((prepayment, i) => prepaymentLine(prepayment, a.lines.length + i + 1)),
+    ...a.prepayments.map((prepayment, i) => prepaymentLine(amount, prepayment, a.lines.length + i + 1)),
   );
 }

@@ -110,7 +110,7 @@ describe('signInvoice', () => {
     assert.equal(pick(signed.xml, /<cbc:ID>QR<\/cbc:ID>[\s\S]*?mimeCode="text\/plain">([^<]+)</), signed.qr);
     const qr = decodeQr(signed.qr);
     assert.equal(qr.sellerName, 'مؤسسة فوترة التجريبية');
-    assert.equal(qr.vatNumber, '312345678900003');
+    assert.equal(qr.vatNumber, '312345678600003');
     assert.equal(qr.timestamp, '2026-12-20T10:15:00');
     assert.equal(qr.total, '4181.98');
     assert.equal(qr.vatTotal, '545.48');
