@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- New warning `FAWTARA-CERTIFICATE-VAT`: `signInvoice` says when the certificate is for another VAT number than the seller's.
+  ZATCA refuses such an invoice. For self-billed invoices, the certificate may also be the buyer's.
+- `parseCertificate` returns the `vatNumber` in the certificate.
+- `FAWTARA-VAT-NUMBER` also covers the TIN of the buyer, and the VAT number and the TIN that `createCsr` gets: a `Csr` has
+  `warnings` now.
+- The XML of invoices does not change.
+
 ## 0.7.0
 
 - `InvoiceChain` keeps the invoice counter and the previous invoice hash of a unit. It saves each signed invoice in one

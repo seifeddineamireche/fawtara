@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseCertificate } from '../src/certificate.js';
 import { buildInvoice, signInvoice } from '../src/invoice.js';
 import type { Address, BuyerIdScheme, InvoiceInput, SellerIdScheme } from '../src/types.js';
 import { computeTotals, validateInvoice } from '../src/validate.js';
@@ -41,6 +42,16 @@ describe('warnings', () => {
     assert.deepEqual(warnings(standardInvoice({ buyer })), ['FAWTARA-VAT-NUMBER buyer.vatNumber']);
   });
 
+  it('point out TINs with a wrong check digit', () => {
+    assert.deepEqual(buyerId('TIN', '3010010009'), []);
+    assert.deepEqual(buyerId('TIN', '3100010009'), ['FAWTARA-VAT-NUMBER buyer.id.value']);
+    // One warning is enough for a number that is made up or has the wrong format.
+    assert.deepEqual(buyerId('TIN', '3123456789'), ['BR-KSA-F-13 buyer.id.value']);
+    assert.deepEqual(buyerId('TIN', '4100010009'), ['BR-KSA-F-07 buyer.id.value']);
+    // The same digits as a commercial registration number have no check digit.
+    assert.deepEqual(buyerId('CRN', '3100010009'), []);
+  });
+
   it("accept the VAT numbers of ZATCA's samples", () => {
     const buyer = { ...standardInvoice().buyer!, vatNumber: '399999999800003' };
     assert.deepEqual(warnings(standardInvoice({ seller: { ...seller, vatNumber: '399999999900003' }, buyer })), []);
@@ -60,7 +71,7 @@ describe('warnings', () => {
     const formats = { TIN: '3', NAT: '1', IQA: '2', '700': '7' } as const;
     const rules = { TIN: 'BR-KSA-F-07', NAT: 'BR-KSA-F-10', IQA: 'BR-KSA-F-11', '700': 'BR-KSA-F-09' } as const;
     for (const scheme of ['TIN', 'NAT', 'IQA', '700'] as const) {
-      assert.deepEqual(buyerId(scheme, `${formats[scheme]}010010000`), []);
+      assert.deepEqual(buyerId(scheme, scheme === 'TIN' ? '3010010009' : `${formats[scheme]}010010000`), []);
       assert.deepEqual(buyerId(scheme, '9010010000'), [`${rules[scheme]} buyer.id.value`]);
       assert.deepEqual(buyerId(scheme, `${formats[scheme]}01001000`), [`${rules[scheme]} buyer.id.value`]);
       assert.deepEqual(buyerId(scheme, `${formats[scheme]}0100100000`), [`${rules[scheme]} buyer.id.value`]);
@@ -175,5 +186,42 @@ describe('warnings', () => {
     ]) {
       assert.equal(validateInvoice(input as never, { now: NOW }).valid, false);
     }
+  });
+});
+
+describe('warnings about the certificate', () => {
+  const other = '399999999900003';
+  const signed = (input: InvoiceInput, userId?: string) =>
+    signInvoice(input, makeTestSigner(userId), { now: NOW }).warnings.map((w) => `${w.code} ${w.field}`);
+  const wrong = ['FAWTARA-CERTIFICATE-VAT seller.vatNumber'];
+
+  it('point out a certificate of another VAT number', () => {
+    assert.deepEqual(signed(simplifiedInvoice(), seller.vatNumber), []);
+    assert.deepEqual(signed(simplifiedInvoice(), other), wrong);
+    const { warnings: found } = signInvoice(simplifiedInvoice(), makeTestSigner(other), { now: NOW });
+    assert.match(found[0]!.message, /for the VAT number 399999999900003\./);
+    // The invoice is signed all the same, and the other warnings stay.
+    const late = signInvoice(simplifiedInvoice(), makeTestSigner(other), { now: new Date('2026-12-25T09:15:00Z') });
+    assert.deepEqual(late.warnings.map((w) => w.code), ['BR-KSA-98', 'FAWTARA-CERTIFICATE-VAT']);
+    assert.match(late.xml, /<ds:SignatureValue>/);
+  });
+
+  it('accept the certificate of the buyer in self-billed invoices only', () => {
+    const buyer = { ...standardInvoice().buyer!, vatNumber: other };
+    const selfBilled = standardInvoice({ buyer, transaction: { selfBilled: true } });
+    assert.deepEqual(signed(selfBilled, other), []);
+    assert.deepEqual(signed(selfBilled, seller.vatNumber), []);
+    assert.deepEqual(signed(selfBilled, '300000200000003'), wrong);
+    assert.deepEqual(signed(standardInvoice({ buyer }), other), wrong);
+    assert.deepEqual(signed(standardInvoice({ buyer, transaction: { thirdParty: true } }), other), wrong);
+  });
+
+  it('are left out when the certificate has no VAT number', () => {
+    assert.deepEqual(signed(simplifiedInvoice()), []);
+    assert.deepEqual(signed(simplifiedInvoice(), 'POS-001'), []);
+    const buyer = { ...standardInvoice().buyer!, vatNumber: other };
+    assert.deepEqual(signed(standardInvoice({ buyer, transaction: { selfBilled: true } })), []);
+    assert.equal('vatNumber' in parseCertificate(makeTestSigner().certificate), false);
+    assert.equal(parseCertificate(makeTestSigner(other).certificate).vatNumber, other);
   });
 });

@@ -169,6 +169,18 @@ describe('createCsr', () => {
     assert.deepEqual(fields({ vatNumber: '399999999910003', organizationUnit: '3999999999' }), []);
   });
 
+  it('warns about tax numbers that look mistyped', () => {
+    const warnings = (overrides: Partial<CsrInput>) => createCsr({ ...input, ...overrides }).warnings.map((w) => `${w.code} ${w.field}`);
+    assert.deepEqual(warnings({}), []);
+    assert.deepEqual(warnings({ vatNumber: '312345678600003' }), []);
+    assert.deepEqual(warnings({ vatNumber: '312354678600003' }), ['FAWTARA-VAT-NUMBER vatNumber']);
+    // VAT group: the organization unit is the TIN of a member. Otherwise it is any text.
+    const group = '312345678610003';
+    assert.deepEqual(warnings({ vatNumber: group, organizationUnit: '3123456786' }), []);
+    assert.deepEqual(warnings({ vatNumber: group, organizationUnit: '3123546786' }), ['FAWTARA-VAT-NUMBER organizationUnit']);
+    assert.deepEqual(warnings({ vatNumber: '312345678600003', organizationUnit: '3123546786' }), []);
+  });
+
   it('rejects keys that are not secp256k1', () => {
     const { privateKey: p256 } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     assert.throws(

@@ -1,7 +1,8 @@
 import { createPublicKey, sign } from 'node:crypto';
-import { loadPrivateKey } from './certificate.js';
+import { loadPrivateKey, USER_ID_OID } from './certificate.js';
 import { context, integer, octetString, oid, printableString, sequence, set, bitString, utf8String } from './der.js';
 import type { ValidationIssue } from './types.js';
+import { looksMistyped, MISTYPED_TIN, MISTYPED_VAT_NUMBER, VAT_NUMBER_WARNING } from './vat-number.js';
 
 /** ZATCA environment: `sandbox` is the developer portal, `simulation` the pre-production portal. */
 export type ZatcaEnvironment = 'sandbox' | 'simulation' | 'production';
@@ -38,6 +39,8 @@ export interface Csr {
   der: Buffer;
   /** Base64 of the PEM text: the `csr` value the ZATCA compliance and renewal APIs expect. */
   base64: string;
+  /** Tax numbers that look mistyped (FAWTARA-VAT-NUMBER). The certificate would be for that number. */
+  warnings: ValidationIssue[];
 }
 
 export class CsrValidationError extends Error {
@@ -65,7 +68,7 @@ const OID = {
   organization: '2.5.4.10',
   commonName: '2.5.4.3',
   surname: '2.5.4.4',
-  userId: '0.9.2342.19200300.100.1.1',
+  userId: USER_ID_OID,
   title: '2.5.4.12',
   registeredAddress: '2.5.4.26',
   businessCategory: '2.5.4.15',
@@ -77,6 +80,9 @@ const OID = {
 
 /** Longest value, in UTF-8 bytes, accepted for each name attribute. */
 const MAX_VALUE_BYTES = 64;
+
+/** Says whether a VAT number is the one of a VAT group: its 11th digit is 1. */
+const isVatGroup = (vatNumber: string | undefined) => /^3\d{9}1\d{3}3$/.test(vatNumber ?? '');
 
 function validateCsrInput(input: CsrInput): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -91,7 +97,7 @@ function validateCsrInput(input: CsrInput): ValidationIssue[] {
     add('invoiceTypes', 'Invoice types must be standard, simplified or both.');
   }
   if (!/^[A-Z]{2}$/.test(input.countryCode ?? 'SA')) add('countryCode', 'Country code must be 2 capital letters.');
-  if (/^3\d{9}1\d{3}3$/.test(input.vatNumber ?? '') && !/^\d{10}$/.test(input.organizationUnit ?? '')) {
+  if (isVatGroup(input.vatNumber) && !/^\d{10}$/.test(input.organizationUnit ?? '')) {
     add('organizationUnit', 'For a VAT group (11th digit of the VAT number is 1), the organization unit must be the 10-digit TIN.');
   }
   const texts: Array<[keyof CsrInput, string | undefined]> = [
@@ -107,6 +113,16 @@ function validateCsrInput(input: CsrInput): ValidationIssue[] {
     else if (Buffer.byteLength(value, 'utf8') > MAX_VALUE_BYTES) add(field, `Must be at most ${MAX_VALUE_BYTES} bytes in UTF-8 (Arabic letters take 2 bytes).`);
   }
   return issues;
+}
+
+/** Finds the tax numbers that look mistyped, in input without issues. */
+function findCsrWarnings(input: CsrInput): ValidationIssue[] {
+  const warnings: ValidationIssue[] = [];
+  if (looksMistyped(input.vatNumber)) warnings.push({ code: VAT_NUMBER_WARNING, field: 'vatNumber', message: MISTYPED_VAT_NUMBER });
+  if (isVatGroup(input.vatNumber) && looksMistyped(input.organizationUnit)) {
+    warnings.push({ code: VAT_NUMBER_WARNING, field: 'organizationUnit', message: MISTYPED_TIN });
+  }
+  return warnings;
 }
 
 const attribute = (type: string, value: Buffer) => set(sequence(oid(type), value));
@@ -149,5 +165,5 @@ export function createCsr(input: CsrInput): Csr {
   );
   const der = sequence(info, sequence(oid(OID.ecdsaWithSha256)), bitString(sign('sha256', info, key)));
   const pem = `-----BEGIN CERTIFICATE REQUEST-----\n${der.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE REQUEST-----\n`;
-  return { pem, der, base64: Buffer.from(pem, 'utf8').toString('base64') };
+  return { pem, der, base64: Buffer.from(pem, 'utf8').toString('base64'), warnings: findCsrWarnings(input) };
 }

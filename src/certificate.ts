@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
+import { oid } from './der.js';
 
 export interface CertificateInfo {
   /** Base64 of the DER certificate, as written to ds:X509Certificate. */
@@ -13,8 +14,14 @@ export interface CertificateInfo {
   signature: Buffer;
   /** Certificate digest used in the XAdES properties: base64 of the hex SHA-256 of `base64`. */
   digest: string;
+  /** VAT number of the taxpayer that ZATCA issued the certificate for. Undefined when the certificate has none. */
+  vatNumber?: string;
   x509: X509Certificate;
 }
+
+/** The name attribute that holds the VAT number of the taxpayer (UID), in the CSR and in the certificate. */
+export const USER_ID_OID = '0.9.2342.19200300.100.1.1';
+const USER_ID = oid(USER_ID_OID);
 
 const BASE64_ONLY = /^[A-Za-z0-9+/=]+$/;
 
@@ -54,11 +61,22 @@ function certificateSignature(der: Buffer): Buffer {
   return der.subarray(start + 1, start + len);
 }
 
+/** Returns the VAT number in a DER certificate. ZATCA keeps it where the CSR has it, in the subject alternative name. */
+function certificateVatNumber(der: Buffer): string | undefined {
+  const at = der.indexOf(USER_ID);
+  if (at < 0) return undefined;
+  // AttributeTypeAndValue ::= SEQUENCE { type OBJECT IDENTIFIER, value (a string of any type) }
+  const [length, start] = readLength(der, at + USER_ID.length + 1);
+  const value = der.toString('utf8', start, start + length).trim();
+  return /^\d{15}$/.test(value) ? value : undefined;
+}
+
 export function parseCertificate(input: string): CertificateInfo {
   const base64 = normalizeCertificate(input);
   const pem = `-----BEGIN CERTIFICATE-----\n${base64.match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`;
   const x509 = new X509Certificate(pem);
   const der = Buffer.from(base64, 'base64');
+  const vatNumber = certificateVatNumber(der);
   const hexDigest = createHash('sha256').update(base64, 'utf8').digest('hex');
   return {
     base64,
@@ -67,6 +85,7 @@ export function parseCertificate(input: string): CertificateInfo {
     publicKey: x509.publicKey.export({ type: 'spki', format: 'der' }),
     signature: certificateSignature(der),
     digest: Buffer.from(hexDigest, 'utf8').toString('base64'),
+    ...(vatNumber !== undefined && { vatNumber }),
     x509,
   };
 }

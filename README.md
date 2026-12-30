@@ -329,10 +329,26 @@ return them too. They cover:
 - texts that are longer than ZATCA's limits, and item names shorter than 3 characters;
 - a VAT total that is the same in riyals as in the other currency of the invoice, as after a wrong exchange rate.
 
-There is one warning that ZATCA does not give: `FAWTARA-VAT-NUMBER`, for a seller or buyer VAT number that looks mistyped.
-The 10th digit is a check digit. No official source says how to work it out, but
+Two warnings are fawtara's own.
+
+`FAWTARA-VAT-NUMBER` is for a tax number that looks mistyped: the VAT number of the seller or the buyer, or the TIN of the
+buyer. `createCsr` returns it in its `warnings` too, so look there before you ask ZATCA for a certificate. The 10th digit
+is a check digit. No official source says how to work it out, but
 [Mohamed Abdelbaky](https://github.com/Mabdelbaky1-lab/saudi-vat-check) found the calculation from numbers that companies
 publish. The two numbers of ZATCA's samples have a wrong check digit and get no warning.
+
+`FAWTARA-CERTIFICATE-VAT` comes from `signInvoice` only, when the certificate is for another VAT number than the seller's.
+ZATCA refuses such an invoice: "User only allowed to use the vat number that exists in the authentication certificate". It
+happens after a test in the sandbox, whose production certificate is always for 399999999900003, or with the certificate of
+another company. To find out before you sign, compare the numbers yourself:
+
+```ts
+import { parseCertificate } from 'fawtara';
+
+parseCertificate(signer.certificate).vatNumber; // '399999999900003'
+```
+
+The buyer submits a self-billed invoice, so there the certificate may also be the buyer's.
 
 On 27 December 2026 the warnings of version 0.4.0 were compared with the rule files of ZATCA SDK 238-R3.4.9 on more
 than 5,800 made-up invoices. They were the same, except for one invoice that passed the 24 hour limit while the check
@@ -376,7 +392,8 @@ const production = await zatca.requestProductionCsid(compliance, compliance.requ
 ```
 
 `createCsr` sets the certificate template for the environment (`ZATCA-Code-Signing`, `PREZATCA-Code-Signing` or
-`TSTZATCA-Code-Signing`) and checks the fields first: it throws `CsrValidationError` with the list of issues.
+`TSTZATCA-Code-Signing`) and checks the fields first: it throws `CsrValidationError` with the list of issues. Its
+`warnings` point out a VAT number that looks mistyped.
 
 ## Invoice counter and previous hash
 
@@ -461,7 +478,7 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | `validateInvoice(input, options?)` | Returns `{ valid, issues, warnings }`. |
 | `computeTotals(input, options?)` | Line totals, VAT breakdown and document totals. |
 | `encodeQr(fields)` / `decodeQr(payload)` | QR TLV payload. Tags 1 to 5 are the Phase 1 QR code. |
-| `parseCertificate(cert)` | Issuer, serial number, public key and digest of a certificate. |
+| `parseCertificate(cert)` | VAT number, issuer, serial number, public key and digest of a certificate. |
 | `generateKeyPair()` | New secp256k1 key pair (PEM) for your CSR. |
 | `createCsr(input)` | Certificate signing request for the compliance and renewal APIs. |
 | `new ZatcaClient({ environment })` | `requestComplianceCsid`, `checkCompliance`, `requestProductionCsid`, `renewProductionCsid`, `reportInvoice`, `clearInvoice`. |

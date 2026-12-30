@@ -91,7 +91,7 @@ function basicAuth(credentials: ZatcaCredentials): string {
   return `Basic ${Buffer.from(`${credentials.binarySecurityToken}:${credentials.secret}`, 'utf8').toString('base64')}`;
 }
 
-function csrValue(csr: Csr | string): string {
+function csrValue(csr: Omit<Csr, 'warnings'> | string): string {
   if (typeof csr !== 'string') return csr.base64;
   return csr.includes('-----BEGIN CERTIFICATE REQUEST-----') ? Buffer.from(csr, 'utf8').toString('base64') : csr.replace(/\s+/g, '');
 }
@@ -125,7 +125,7 @@ export class ZatcaClient {
   }
 
   /** Step 1 of onboarding: sends the CSR with the OTP from the Fatoora portal and returns the compliance CSID. */
-  requestComplianceCsid(request: { csr: Csr | string; otp: string }): Promise<CsidResponse> {
+  requestComplianceCsid(request: { csr: Omit<Csr, 'warnings'> | string; otp: string }): Promise<CsidResponse> {
     return this.csid('POST', '/compliance', { csr: csrValue(request.csr) }, { OTP: request.otp });
   }
 
@@ -140,7 +140,7 @@ export class ZatcaClient {
   }
 
   /** Renews a production CSID with a new CSR and an OTP. */
-  renewProductionCsid(credentials: ZatcaCredentials, request: { csr: Csr | string; otp: string }): Promise<CsidResponse> {
+  renewProductionCsid(credentials: ZatcaCredentials, request: { csr: Omit<Csr, 'warnings'> | string; otp: string }): Promise<CsidResponse> {
     return this.csid('PATCH', '/production/csids', { csr: csrValue(request.csr) }, { OTP: request.otp, Authorization: basicAuth(credentials) });
   }
 

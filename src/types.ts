@@ -232,7 +232,7 @@ export interface ValidationResult {
   issues: ValidationIssue[];
   /**
    * What ZATCA accepts but warns about, for example a commercial registration number with a missing digit, and VAT
-   * numbers that look mistyped (FAWTARA-VAT-NUMBER).
+   * numbers and TINs that look mistyped (FAWTARA-VAT-NUMBER).
    */
   warnings: ValidationIssue[];
 }
@@ -327,6 +327,11 @@ export interface BuiltInvoice {
 export interface SignedInvoice extends BuiltInvoice {
   /** Signed UBL 2.1 XML with the XAdES signature and the QR code. */
   xml: string;
+  /**
+   * The same as `warnings` of `validateInvoice`, and FAWTARA-CERTIFICATE-VAT when the certificate is for another VAT
+   * number: ZATCA refuses such an invoice.
+   */
+  warnings: ValidationIssue[];
   /** ECDSA signature of the invoice hash, base64 DER. */
   signature: string;
   /** QR code payload, base64 TLV. */

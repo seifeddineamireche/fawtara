@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomUUID, sign as ecdsaSign } from 'node:crypto';
 import { loadPrivateKey, parseCertificate, type CertificateInfo } from './certificate.js';
 import { encodeQr } from './qr.js';
-import type { BuildOptions, BuiltInvoice, InvoiceInput, SignedInvoice, Signer, SignOptions } from './types.js';
+import type { BuildOptions, BuiltInvoice, InvoiceInput, SignedInvoice, Signer, SignOptions, ValidationIssue } from './types.js';
 import { buildInvoiceTree, type SignatureSlots } from './ubl.js';
 import { analyzeInvoice, InvoiceValidationError, totalsFromAnalysis, type Analysis } from './validate.js';
 import { el, serialize, text, type XmlElement, type XmlNode, type XmlRaw } from './xml.js';
@@ -150,6 +150,18 @@ function extensionsBlock(invoiceHash: string, signature: string, cert: Certifica
 }
 
 /**
+ * Compares the VAT number in the certificate with the one of the taxpayer who issues the invoice. ZATCA refuses invoices of
+ * another one: "User only allowed to use the vat number that exists in the authentication certificate". Buyers issue and
+ * submit self-billed invoices themselves (E-invoicing Detailed Technical Guidelines), so there it may be the buyer's.
+ */
+function certificateWarnings(input: InvoiceInput, cert: CertificateInfo): ValidationIssue[] {
+  const issuers = [input.seller.vatNumber, input.transaction?.selfBilled ? input.buyer?.vatNumber : undefined];
+  if (cert.vatNumber === undefined || issuers.includes(cert.vatNumber)) return [];
+  const message = `The certificate is for the VAT number ${cert.vatNumber}. ZATCA refuses invoices of another VAT number.`;
+  return [{ code: 'FAWTARA-CERTIFICATE-VAT', field: 'seller.vatNumber', message }];
+}
+
+/**
  * Builds, hashes and signs an invoice (ZATCA Phase 2), and adds the QR code.
  * Throws InvoiceValidationError when the invoice is not valid.
  */
@@ -198,7 +210,8 @@ export function signInvoice(input: InvoiceInput, signer: Signer, options: SignOp
   });
   qrValue.children = [qr];
 
-  return { xml: `${XML_DECLARATION}${serialize(root)}\n`, invoiceHash, uuid, totals, warnings: analysis.warnings, signature, qr };
+  const warnings = [...analysis.warnings, ...certificateWarnings(input, cert)];
+  return { xml: `${XML_DECLARATION}${serialize(root)}\n`, invoiceHash, uuid, totals, warnings, signature, qr };
 }
 
 /** Generates an EC secp256k1 key pair, the curve ZATCA requires, as PEM strings. */

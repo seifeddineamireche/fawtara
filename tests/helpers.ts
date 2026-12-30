@@ -38,6 +38,9 @@ function integer(n: bigint): Buffer {
 const ECDSA_WITH_SHA256 = '1.2.840.10045.4.3.2';
 const OID_CN = '2.5.4.3';
 const OID_DC = '0.9.2342.19200300.100.1.25';
+const OID_UID = '0.9.2342.19200300.100.1.1';
+const OID_TITLE = '2.5.4.12';
+const OID_SUBJECT_ALT_NAME = '2.5.29.17';
 
 export const TEST_SERIAL = 0x6f0000782cbd68a70b03df47ac00010000782cn;
 
@@ -49,8 +52,13 @@ export interface TestSigner {
   certificateSignature: Buffer;
 }
 
-/** Self-signed secp256k1 certificate with a DC=local, DC=gov issuer, like the ZATCA test CA. */
-export function makeTestSigner(): TestSigner {
+const unitDetails = (userId: string) => seq(set(seq(oid(OID_UID), utf8(userId))), set(seq(oid(OID_TITLE), utf8('1100'))));
+
+/**
+ * Self-signed secp256k1 certificate with a DC=local, DC=gov issuer, like the ZATCA test CA. With `userId`, it has the
+ * extension in which ZATCA's certificates hold the VAT number.
+ */
+export function makeTestSigner(userId?: string): TestSigner {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
   const publicKeyDer = publicKey.export({ type: 'spki', format: 'der' });
   const name = seq(
@@ -66,6 +74,7 @@ export function makeTestSigner(): TestSigner {
     seq(utcTime(new Date('2026-01-01T00:00:00Z')), utcTime(new Date('2030-01-01T00:00:00Z'))),
     name,
     publicKeyDer,
+    ...(userId === undefined ? [] : [tlv(0xa3, seq(seq(oid(OID_SUBJECT_ALT_NAME), tlv(0x04, seq(tlv(0xa4, unitDetails(userId)))))))]),
   );
   const certificateSignature = sign('sha256', tbs, privateKey);
   const certificateDer = seq(tbs, seq(oid(ECDSA_WITH_SHA256)), tlv(0x03, Buffer.concat([Buffer.from([0]), certificateSignature])));
