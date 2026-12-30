@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - New warning `FAWTARA-CERTIFICATE-VAT`: `signInvoice` says when the certificate is for another VAT number than the seller's.
   ZATCA refuses such an invoice. For self-billed invoices, the certificate may also be the buyer's.
