@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Out of scope lines with different reasons in one invoice are refused. Only the first reason was written to the XML.
+
 ## 0.10.0
 
 - `invoicePdf` turns a PDF that Chrome, Edge, Puppeteer or Playwright printed into a PDF/A-3 file with the XML of the invoice

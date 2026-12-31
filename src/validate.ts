@@ -761,6 +761,8 @@ function buildBreakdown(
       group.taxable += line.net;
       if (group.exemptionReasonCode !== line.exemptionReasonCode) {
         c.add('FAWTARA-CATEGORY', 'lines', `All category ${line.category} lines of one invoice must use the same exemption reason code.`);
+      } else if (group.exemptionReason !== line.exemptionReason) {
+        c.add('FAWTARA-CATEGORY', 'lines', `All category ${line.category} lines of one invoice must use the same exemption reason: the invoice has one place for it.`);
       }
     }
   }

@@ -303,7 +303,7 @@ lines: [
 ```
 
 For Z and E codes the official reason text is filled in for you (`EXEMPTION_REASONS` lists them).
-Out of scope lines (`O`, code `VATEX-SA-OOS`) need your own `exemptionReason` and cannot be mixed with other categories.
+Out of scope lines (`O`, code `VATEX-SA-OOS`) need your own `exemptionReason`, the same one on all of them, and cannot be mixed with other categories.
 
 ## Validation
 

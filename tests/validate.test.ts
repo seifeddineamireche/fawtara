@@ -130,6 +130,12 @@ describe('validateInvoice', () => {
     assert.ok(codes(simplifiedInvoice({ lines })).includes('BR-O-11'));
   });
 
+  it('does not lose the reason of an out of scope line', () => {
+    const line = (exemptionReason: string) => ({ name: 'تعويض', quantity: 1, unitPrice: 5, vatCategory: 'O' as const, exemptionReasonCode: 'VATEX-SA-OOS', exemptionReason });
+    assert.deepEqual(codes(simplifiedInvoice({ lines: [line('تعويض غير خاضع'), line('توريد خارج المملكة')] })), ['FAWTARA-CATEGORY']);
+    assert.deepEqual(codes(simplifiedInvoice({ lines: [line('تعويض غير خاضع'), line(' تعويض غير خاضع ')] })), []);
+  });
+
   it('requires the national ID for private education and healthcare to citizens', () => {
     const lines = [{ name: 'رسوم دراسية', quantity: 1, unitPrice: 1000, vatCategory: 'Z' as const, exemptionReasonCode: 'VATEX-SA-EDU' }];
     const found = codes(simplifiedInvoice({ lines }));
