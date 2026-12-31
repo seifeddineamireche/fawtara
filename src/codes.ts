@@ -232,31 +232,47 @@ interface ExemptionReason {
   category: VatCategory;
   /** Official text required by BR-KSA-CL-05. Undefined when the text is free (VATEX-SA-OOS). */
   text?: string;
+  /** The Arabic text of the same list, for printed invoices. */
+  arabicText?: string;
 }
 
 /** VAT exemption and zero-rating reason codes published by ZATCA. */
 export const EXEMPTION_REASONS: Readonly<Record<string, ExemptionReason>> = {
-  'VATEX-SA-29': { category: 'E', text: 'Financial services mentioned in Article 29 of the VAT Regulations' },
-  'VATEX-SA-29-7': { category: 'E', text: 'Life insurance services mentioned in Article 29 of the VAT Regulations' },
-  'VATEX-SA-30': { category: 'E', text: 'Real estate transactions mentioned in Article 30 of the VAT Regulations' },
-  'VATEX-SA-32': { category: 'Z', text: 'Export of goods' },
-  'VATEX-SA-33': { category: 'Z', text: 'Export of services' },
-  'VATEX-SA-34-1': { category: 'Z', text: 'The international transport of goods' },
-  'VATEX-SA-34-2': { category: 'Z', text: 'International transport of passengers' },
+  'VATEX-SA-29': {
+    category: 'E',
+    text: 'Financial services mentioned in Article 29 of the VAT Regulations',
+    arabicText: 'الخدمات المالية',
+  },
+  'VATEX-SA-29-7': {
+    category: 'E',
+    text: 'Life insurance services mentioned in Article 29 of the VAT Regulations',
+    arabicText: 'عقد تأمين على الحياة',
+  },
+  'VATEX-SA-30': {
+    category: 'E',
+    text: 'Real estate transactions mentioned in Article 30 of the VAT Regulations',
+    arabicText: 'التوريدات العقارية المعفاة من الضريبة',
+  },
+  'VATEX-SA-32': { category: 'Z', text: 'Export of goods', arabicText: 'صادرات السلع من المملكة' },
+  'VATEX-SA-33': { category: 'Z', text: 'Export of services', arabicText: 'صادرات الخدمات من المملكة' },
+  'VATEX-SA-34-1': { category: 'Z', text: 'The international transport of goods', arabicText: 'النقل الدولي للسلع' },
+  'VATEX-SA-34-2': { category: 'Z', text: 'International transport of passengers', arabicText: 'النقل الدولي للركاب' },
   'VATEX-SA-34-3': {
     category: 'Z',
     text: 'Services directly connected and incidental to a Supply of international passenger transport',
+    arabicText: 'الخدمات المرتبطة مباشرة أو عرضيًا بتوريد النقل الدولي للركاب',
   },
-  'VATEX-SA-34-4': { category: 'Z', text: 'Supply of a qualifying means of transport' },
+  'VATEX-SA-34-4': { category: 'Z', text: 'Supply of a qualifying means of transport', arabicText: 'توريد وسائل النقل المؤهلة' },
   'VATEX-SA-34-5': {
     category: 'Z',
     text: 'Any services relating to Goods or passenger transportation, as defined in article twenty five of these Regulations',
+    arabicText: 'الخدمات ذات الصلة بنقل السلع أو الركاب، وفقًا للتعريف الوارد بالمادة الخامسة والعشرين من اللائحة التنفيذية لنظام ضريبة القيمة المضافة',
   },
-  'VATEX-SA-35': { category: 'Z', text: 'Medicines and medical equipment' },
-  'VATEX-SA-36': { category: 'Z', text: 'Qualifying metals' },
-  'VATEX-SA-EDU': { category: 'Z', text: 'Private education to citizen' },
-  'VATEX-SA-HEA': { category: 'Z', text: 'Private healthcare to citizen' },
-  'VATEX-SA-MLTRY': { category: 'Z', text: 'Supply of qualified military goods' },
+  'VATEX-SA-35': { category: 'Z', text: 'Medicines and medical equipment', arabicText: 'الأدوية والمعدات الطبية' },
+  'VATEX-SA-36': { category: 'Z', text: 'Qualifying metals', arabicText: 'المعادن المؤهلة' },
+  'VATEX-SA-EDU': { category: 'Z', text: 'Private education to citizen', arabicText: 'الخدمات التعليمية الخاصة للمواطنين' },
+  'VATEX-SA-HEA': { category: 'Z', text: 'Private healthcare to citizen', arabicText: 'الخدمات الصحية الخاصة للمواطنين' },
+  'VATEX-SA-MLTRY': { category: 'Z', text: 'Supply of qualified military goods', arabicText: 'توريد السلع العسكرية المؤهلة' },
   'VATEX-SA-OOS': { category: 'O' },
 };
 

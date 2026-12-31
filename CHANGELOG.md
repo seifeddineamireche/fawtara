@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `invoiceHtml` makes a page to print from an invoice, on A4 or as a receipt for paper of 80 or 58 mm, in Arabic and
+  English or in Arabic only. It has the fields that Annex 2 of ZATCA's e-invoicing resolution wants to be visible, and
+  refuses the QR code of another invoice.
+- `qrSvg` draws a QR code as an SVG picture, and `readQr` reads the QR code from the XML of an invoice, such as the one that
+  ZATCA returns after clearance.
+- `EXEMPTION_REASONS` has the official Arabic texts too, as `arabicText`.
+- The XML of invoices does not change.
+
 ## 0.8.0
 
 - New warning `FAWTARA-CERTIFICATE-VAT`: `signInvoice` says when the certificate is for another VAT number than the seller's.

@@ -6,8 +6,8 @@
 [العربية](README.ar.md)
 
 Zero-dependency TypeScript library for **Saudi e-invoicing (ZATCA / FATOORA), Phase 1 and Phase 2**.
-It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR code and keeps the invoice counter and hash
-chain.
+It builds the UBL 2.1 XML, signs it (XAdES, ECDSA secp256k1), creates the QR code, keeps the invoice counter and hash
+chain, and prints the invoice in Arabic and English.
 
 > **Unofficial.** fawtara is not made, endorsed or certified by the Zakat, Tax and Customs Authority (ZATCA).
 > As ZATCA itself states, passing its SDK checks does not mean an invoice is approved, and it does not remove
@@ -130,7 +130,7 @@ const invoice = signInvoice(
 );
 
 invoice.xml; // signed UBL 2.1 XML, ready for the reporting API
-invoice.qr; // base64 QR payload to print on the receipt
+invoice.qr; // content of the QR code: see "Print an invoice"
 invoice.invoiceHash; // the `pih` of the next invoice
 invoice.totals; // { taxExclusive: '3636.50', vat: '545.48', taxInclusive: '4181.98', ... }
 ```
@@ -467,6 +467,42 @@ Rejected invoices (HTTP 400) and duplicates (409) are returned with `accepted: f
 HTTP errors, timeouts and network failures throw `ZatcaApiError`, with `status` and the response `body`. The client
 uses the global `fetch` and needs no other library; pass `fetch` in the options to use your own.
 
+## Print an invoice
+
+`invoiceHtml` makes a page to print, in Arabic and English, with the QR code drawn on it:
+
+```ts
+import { invoiceHtml, readQr } from 'fawtara';
+
+// Simplified invoice: a receipt, for paper of 80 or 58 mm.
+const receipt = invoiceHtml(simplified, { qr: invoice.qr });
+
+// Standard invoice: an A4 page, with the QR code that ZATCA put in the cleared invoice.
+const page = invoiceHtml(standard, { qr: readQr(cleared.clearedInvoice!)! });
+```
+
+<img src="docs/printed-invoice.png" alt="A standard invoice on an A4 page" width="560"> <img src="docs/printed-receipt.png" alt="A simplified invoice as a receipt" width="260">
+
+- The page has the fields that Annex 2 of ZATCA's
+  [e-invoicing resolution](https://zatca.gov.sa/en/E-Invoicing/Introduction/LawsAndRegulations/Documents/20230519_E-Invoicing%20Implementation%20Resolution%20English.pdf)
+  wants to be visible for the kind of the invoice, with the Arabic names of the resolution.
+- It is one HTML document, without scripts and without other files. Print it from a browser, or turn it into a PDF, for
+  example with Puppeteer or `chrome --headless --print-to-pdf`.
+- Everything visible must be in Arabic, and other languages are allowed next to it. fawtara prints your names and
+  descriptions as they are, so give them in Arabic. `language: 'ar'` leaves out the English labels.
+- `format` is `'a4'` or `'receipt'`, for both kinds of invoices. `logo` is the address of a picture, such as a `data:` URL.
+- The QR code of another invoice is refused: another seller, another amount or, for simplified invoices, another time.
+- **The page alone is not enough for the buyer of a standard invoice.** ZATCA wants you to share the cleared XML, or a
+  PDF/A-3 file with the XML inside. fawtara does not make PDF/A-3 files.
+
+For a layout of your own, `qrSvg` draws just the QR code, with the light border that scanners need:
+
+```ts
+import { qrSvg } from 'fawtara';
+
+qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg" width="35mm" ...'
+```
+
 ## API
 
 | Function | What it does |
@@ -478,6 +514,9 @@ uses the global `fetch` and needs no other library; pass `fetch` in the options 
 | `validateInvoice(input, options?)` | Returns `{ valid, issues, warnings }`. |
 | `computeTotals(input, options?)` | Line totals, VAT breakdown and document totals. |
 | `encodeQr(fields)` / `decodeQr(payload)` | QR TLV payload. Tags 1 to 5 are the Phase 1 QR code. |
+| `invoiceHtml(input, { qr })` | The invoice as a page to print, on A4 or as a receipt. |
+| `qrSvg(payload, options?)` | Draws the QR code as an SVG picture. |
+| `readQr(xml)` | The QR payload in the XML of an invoice, for example of a cleared one. |
 | `parseCertificate(cert)` | VAT number, issuer, serial number, public key and digest of a certificate. |
 | `generateKeyPair()` | New secp256k1 key pair (PEM) for your CSR. |
 | `createCsr(input)` | Certificate signing request for the compliance and renewal APIs. |
@@ -492,6 +531,7 @@ Line and category VAT are rounded half up to 2 decimals.
 ## Not supported yet
 
 - Continuous supply and B2G transaction types.
+- PDF/A-3 files with the XML inside.
 
 Issues and pull requests are welcome.
 

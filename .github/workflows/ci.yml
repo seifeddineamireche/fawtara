@@ -57,4 +57,30 @@ jobs:
           cd "$TMP_DIR"
           npm init -y >/dev/null
           npm install --no-audit --no-fund "./$TARBALL"
-          node --input-type=module -e "import { encodeQr, GENESIS_PIH } from 'fawtara'; if (!encodeQr || !GENESIS_PIH) process.exit(1); console.log('import ok');"
+          node --input-type=module -e "import { encodeQr, GENESIS_PIH, invoiceHtml, qrSvg } from 'fawtara'; if (!encodeQr || !GENESIS_PIH || !invoiceHtml || !qrSvg('x')) process.exit(1); console.log('import ok');"
+
+  scan:
+    name: Scan the printed QR codes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/print-samples.mjs pages
+      - run: sudo apt-get update && sudo apt-get install -y zbar-tools poppler-utils
+      - name: Print each page with Chrome and scan it with ZBar
+        shell: bash
+        run: |
+          set -euo pipefail
+          for page in pages/*.html; do
+            name="${page%.html}"
+            google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf="$name.pdf" "file://$PWD/$page" 2>/dev/null
+            pdftoppm -r 200 -png "$name.pdf" "$name"
+            scanned="$(zbarimg --quiet --raw "$name"-*.png)"
+            if [ "$scanned" != "$(cat "$name.txt")" ]; then echo "$name: the QR code reads as: $scanned"; exit 1; fi
+            echo "$name ok"
+          done

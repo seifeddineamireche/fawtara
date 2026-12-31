@@ -4,6 +4,8 @@ export { InvoiceChain, ChainError, type ChainInvoice, type ChainEntry, type Chai
 export { FileChainStore } from './file-store.js';
 export { validateInvoice, computeTotals, InvoiceValidationError } from './validate.js';
 export { encodeQr, decodeQr, type QrFields, type DecodedQr } from './qr.js';
+export { qrSvg, type QrSvgOptions, type QrLevel } from './qr-code.js';
+export { invoiceHtml, readQr, type PrintOptions, type PrintableInvoice } from './print.js';
 export { parseCertificate, normalizeCertificate, type CertificateInfo } from './certificate.js';
 export { GENESIS_PIH, CURRENCY_CODES, EXEMPTION_REASONS, DISCOUNT_REASONS, CHARGE_REASONS } from './codes.js';
 export { createCsr, CsrValidationError, CERTIFICATE_TEMPLATES, type CsrInput, type Csr, type ZatcaEnvironment } from './csr.js';
