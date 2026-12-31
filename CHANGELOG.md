@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - `invoicePdf` turns a PDF that Chrome, Edge, Puppeteer or Playwright printed into a PDF/A-3 file with the XML of the invoice
   inside: one of the two ways in which the buyer of a standard invoice may get it. It refuses pages with letters that had no
