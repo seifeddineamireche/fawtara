@@ -76,11 +76,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          failed=0
           for page in pages/*.html; do
             name="${page%.html}"
             google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf="$name.pdf" "file://$PWD/$page" 2>/dev/null
             pdftoppm -r 200 -png "$name.pdf" "$name"
-            scanned="$(zbarimg --quiet --raw "$name"-*.png)"
-            if [ "$scanned" != "$(cat "$name.txt")" ]; then echo "$name: the QR code reads as: $scanned"; exit 1; fi
-            echo "$name ok"
+            # ZBar ends with 4 when a page has no code, such as the first page of a long invoice.
+            scanned="$(zbarimg --quiet --raw "$name"-*.png)" || [ $? -eq 4 ]
+            if [ "$scanned" = "$(cat "$name.txt")" ]; then
+              echo "$name ok"
+            else
+              echo "::error::$name: the QR code reads as: '$scanned'"
+              failed=1
+            fi
           done
+          exit $failed
