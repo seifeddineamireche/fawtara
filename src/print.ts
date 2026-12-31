@@ -179,7 +179,7 @@ class Renderer {
     const party = this.invoice[who];
     if (!party) return '';
     const rows: Row[] = [];
-    if (party.vatNumber) rows.push([this.label(L.vatNumber), ltr(party.vatNumber)]);
+    if (party.vatNumber?.trim()) rows.push([this.label(L.vatNumber), ltr(party.vatNumber)]);
     if (party.id) rows.push([this.label(ID_SCHEMES[party.id.scheme]), given(party.id.value)]);
     const name = party.name?.trim() ? `<p class="name">${given(party.name)}</p>` : '';
     const address = party.address ? `<p>${this.address(party.address)}</p>` : '';

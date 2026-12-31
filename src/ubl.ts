@@ -69,7 +69,10 @@ function supplierParty(input: InvoiceInput): XmlElement {
 
 function customerParty(input: InvoiceInput): XmlElement {
   const b = input.buyer;
-  if (!b || (!b.name && !b.vatNumber && !b.id && !b.address)) return el('cac:AccountingCustomerParty', null);
+  // A field of a form that was left empty is no field.
+  const name = b?.name?.trim();
+  const vatNumber = b?.vatNumber?.trim();
+  if (!b || (!name && !vatNumber && !b.id && !b.address)) return el('cac:AccountingCustomerParty', null);
   return el(
     'cac:AccountingCustomerParty',
     null,
@@ -78,8 +81,8 @@ function customerParty(input: InvoiceInput): XmlElement {
       null,
       b.id ? el('cac:PartyIdentification', null, text('cbc:ID', b.id.value.trim(), { schemeID: b.id.scheme })) : null,
       b.address ? postalAddress(b.address) : null,
-      b.vatNumber ? el('cac:PartyTaxScheme', null, text('cbc:CompanyID', b.vatNumber), vatScheme()) : null,
-      b.name ? el('cac:PartyLegalEntity', null, text('cbc:RegistrationName', b.name.trim())) : null,
+      vatNumber ? el('cac:PartyTaxScheme', null, text('cbc:CompanyID', vatNumber), vatScheme()) : null,
+      name ? el('cac:PartyLegalEntity', null, text('cbc:RegistrationName', name)) : null,
     ),
   );
 }

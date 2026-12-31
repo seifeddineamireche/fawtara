@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Out of scope lines with different reasons in one invoice are refused. Only the first reason was written to the XML.
+- A buyer name or VAT number of only spaces counts as empty. A standard invoice with such a VAT number, and no other
+  identification of the buyer, passed the checks, and the XML had empty elements.
 
 ## 0.10.0
 

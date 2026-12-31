@@ -235,7 +235,7 @@ function checkBuyer(c: IssueCollector, input: InvoiceInput): void {
       c.add('BR-KSA-14', 'buyer.id.value', 'Buyer identification must contain only letters and digits.');
     }
   }
-  if (standard && !buyer.vatNumber && !buyer.id) {
+  if (standard && isBlank(buyer.vatNumber) && !buyer.id) {
     c.add('FAWTARA-BUYER-ID', 'buyer', 'Standard tax invoices need the buyer VAT number or another buyer identification.');
   }
   const address = buyer.address;
@@ -280,7 +280,7 @@ function checkTransactionTypes(c: IssueCollector, input: InvoiceInput): void {
   if (types.selfBilled && types.export) {
     c.add('BR-KSA-07', 'transaction.selfBilled', 'Export invoices cannot be self-billed.');
   }
-  if (types.export && input.buyer?.vatNumber) {
+  if (types.export && !isBlank(input.buyer?.vatNumber)) {
     c.add('BR-KSA-46', 'buyer.vatNumber', 'Export invoices must not have a buyer VAT number. Use buyer.id instead.');
   }
   if (types.summary && input.kind === 'simplified') {

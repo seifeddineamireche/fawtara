@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildInvoice } from '../src/invoice.js';
 import { computeTotals, InvoiceValidationError, validateInvoice } from '../src/validate.js';
 import type { InvoiceInput } from '../src/types.js';
 import { NOW, seller, simplifiedInvoice, standardInvoice } from './helpers.js';
@@ -128,6 +129,15 @@ describe('validateInvoice', () => {
       { name: 'تعويض', quantity: 1, unitPrice: 5, vatCategory: 'O' as const, exemptionReasonCode: 'VATEX-SA-OOS', exemptionReason: 'تعويض غير خاضع' },
     ];
     assert.ok(codes(simplifiedInvoice({ lines })).includes('BR-O-11'));
+  });
+
+  it('reads a buyer field of only spaces as empty', () => {
+    const { buyer } = standardInvoice();
+    assert.deepEqual(codes(standardInvoice({ buyer: { ...buyer, vatNumber: ' ' } as typeof buyer })), ['FAWTARA-BUYER-ID']);
+    assert.deepEqual(codes(standardInvoice({ buyer: { ...buyer, vatNumber: ' ', id: { scheme: 'CRN', value: '1010010000' } } as typeof buyer })), []);
+    const xml = (buyer: InvoiceInput['buyer']) => buildInvoice(simplifiedInvoice({ buyer }), { now: NOW }).xml;
+    assert.equal(xml({ name: ' ', vatNumber: '' }), xml(undefined));
+    assert.equal(xml({ name: 'محمد', vatNumber: ' ' }), xml({ name: 'محمد' }));
   });
 
   it('does not lose the reason of an out of scope line', () => {
