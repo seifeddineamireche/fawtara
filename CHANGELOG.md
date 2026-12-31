@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - `invoiceHtml` makes a page to print from an invoice, on A4 or as a receipt for paper of 80 or 58 mm, in Arabic and
   English or in Arabic only. It has the fields that Annex 2 of ZATCA's e-invoicing resolution wants to be visible, and
