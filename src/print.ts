@@ -25,7 +25,7 @@ export interface PrintOptions extends ValidateOptions {
 /** Arabic and English. The Arabic words are those of ZATCA's e-invoicing resolution (Annex 2) where it has them. */
 type Label = readonly [ar: string, en: string];
 
-const TITLES = {
+export const TITLES = {
   standard: ['فاتورة ضريبية', 'Tax Invoice'],
   simplified: ['فاتورة ضريبية مبسطة', 'Simplified Tax Invoice'],
   'credit-note': ['إشعار دائن', 'Credit Note'],

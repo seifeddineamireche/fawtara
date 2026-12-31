@@ -27,6 +27,7 @@
 - [عداد الفواتير وبصمة الفاتورة السابقة](#عداد-الفواتير-وبصمة-الفاتورة-السابقة)
 - [إرسال الفواتير واعتمادها](#إرسال-الفواتير-واعتمادها)
 - [طباعة الفاتورة](#طباعة-الفاتورة)
+- [ملف PDF/A-3 وفيه ملف XML](#ملف-pdfa-3-وفيه-ملف-xml)
 - [دوال المكتبة](#دوال-المكتبة)
 - [ما لا تدعمه المكتبة بعد](#ما-لا-تدعمه-المكتبة-بعد)
 - [الفحص بأداة الهيئة الرسمية](#الفحص-بأداة-الهيئة-الرسمية)
@@ -459,7 +460,7 @@ const page = invoiceHtml(standard, { qr: readQr(cleared.clearedInvoice!)! });
 - يجب أن يكون كل ما يظهر في الفاتورة بالعربية، ويجوز أن تضاف إليها لغة أخرى. تطبع المكتبة الأسماء والأوصاف كما كتبتها، فاكتبها بالعربية. والخيار `language: 'ar'` يحذف الكلمات الإنجليزية.
 - الخيار `format` هو `'a4'` أو `'receipt'` لنوعي الفواتير. والخيار `logo` هو عنوان صورة الشعار، ويمكن أن يكون من النوع `data:`.
 - ترفض المكتبة رمز فاتورة أخرى، أي رمزًا فيه بائع آخر أو مبلغ آخر، أو وقت آخر في الفاتورة المبسطة.
-- **الصفحة وحدها لا تكفي لمشتري الفاتورة الضريبية.** تشترط الهيئة أن ترسل إليه ملف XML المعتمد، أو ملف PDF/A-3 وفيه ملف XML. ولا تنشئ المكتبة ملفات PDF/A-3.
+- **الصفحة وحدها لا تكفي لمشتري الفاتورة الضريبية.** تشترط الهيئة أن ترسل إليه ملف XML المعتمد، أو [ملف PDF/A-3 وفيه ملف XML](#ملف-pdfa-3-وفيه-ملف-xml).
 
 وإذا أردت تصميمًا خاصًا بك، ترسم الدالة `qrSvg` الرمز وحده، ومعه الإطار الأبيض الذي تحتاجه أجهزة المسح:
 
@@ -468,6 +469,31 @@ import { qrSvg } from 'fawtara';
 
 qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg" width="35mm" ...'
 ```
+
+## ملف PDF/A-3 وفيه ملف XML
+
+يستلم مشتري الفاتورة الضريبية ملف XML المعتمد، أو ملف PDF/A-3 بداخله هذا الملف، وهو ملف يمكن للناس قراءته أيضًا. اطبع الصفحة بمتصفح Chrome، ثم تضع الدالة `invoicePdf` ملف XML فيها:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import puppeteer from 'puppeteer';
+import { invoiceFileName, invoiceHtml, invoicePdf, readQr } from 'fawtara';
+
+const xml = cleared.clearedInvoice!; // الفاتورة التي أعادتها الهيئة
+const browser = await puppeteer.launch();
+const page = await browser.newPage();
+await page.setContent(invoiceHtml(standard, { qr: readQr(xml)! }));
+const printed = await page.pdf({ preferCSSPageSize: true });
+await browser.close();
+
+await writeFile(invoiceFileName(xml, 'pdf'), invoicePdf(printed, xml));
+// 312345678900003_20261220T101500_STD-0001.pdf
+```
+
+- تعمل `invoicePdf` مع ملفات PDF التي يطبعها Chrome و Edge و Puppeteer و Playwright والمتصفحات الأخرى المبنية على Chromium. تضيف إلى الملف ما يشترطه المعيار PDF/A-3 (المستوى B)، ولا تغيّر الصفحات. وترفض ملفات البرامج الأخرى.
+- يحتاج الجهاز الذي يطبع إلى خط فيه الحروف العربية، مثل Noto Sans Arabic. كثير من الخوادم ليس فيها خط كهذا، فيطبع Chrome مربعات فارغة، وترفض `invoicePdf` هذه الصفحة. وترفض أيضًا صفحة فاتورة أخرى إذا كانت من `invoiceHtml`، والصور التي ألوانها CMYK.
+- تعطي الدالة `invoiceFileName` اسم ملف الفاتورة كما تحدده الهيئة في مواصفة ملف XML.
+- أرسل إلى الهيئة ملف XML نفسه، وليس ملف PDF.
 
 ## دوال المكتبة
 
@@ -486,6 +512,8 @@ qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg"
 | <code dir="ltr">invoiceHtml(input, { qr })</code> | تبني صفحة الفاتورة للطباعة، على ورق A4 أو على شكل إيصال. |
 | <code dir="ltr">qrSvg(payload, options?)</code> | ترسم رمز الاستجابة السريعة صورة بصيغة SVG. |
 | <code dir="ltr">readQr(xml)</code> | تقرأ محتوى الرمز من ملف الفاتورة، مثل الفاتورة التي اعتمدتها الهيئة. |
+| <code dir="ltr">invoicePdf(printed, xml)</code> | تنشئ ملف PDF/A-3 من ملف PDF طبعه Chrome، وتضع فيه ملف XML. |
+| <code dir="ltr">invoiceFileName(xml, extension?)</code> | تعطي اسم ملف الفاتورة كما تحدده الهيئة. |
 | <code dir="ltr">parseCertificate(cert)</code> | تقرأ من الشهادة الرقم الضريبي والجهة المصدرة والرقم التسلسلي والمفتاح العام والبصمة. |
 | <code dir="ltr">generateKeyPair()</code> | تنشئ مفتاحين جديدين (secp256k1) بصيغة PEM. |
 | <code dir="ltr">createCsr(input)</code> | تنشئ طلب الشهادة (CSR) للتسجيل والتجديد. |
@@ -503,7 +531,6 @@ qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg"
 
 - التوريدات المستمرة.
 - المعاملات مع الجهات الحكومية (B2G).
-- ملفات PDF/A-3 التي فيها ملف XML.
 
 نرحب بالمشكلات والاقتراحات في [صفحة المشكلات](https://github.com/seifeddineamireche/fawtara/issues)، وبطلبات الدمج. ويمكنك أن تكتب بالعربية.
 

@@ -57,10 +57,10 @@ jobs:
           cd "$TMP_DIR"
           npm init -y >/dev/null
           npm install --no-audit --no-fund "./$TARBALL"
-          node --input-type=module -e "import { encodeQr, GENESIS_PIH, invoiceHtml, qrSvg } from 'fawtara'; if (!encodeQr || !GENESIS_PIH || !invoiceHtml || !qrSvg('x')) process.exit(1); console.log('import ok');"
+          node --input-type=module -e "import { encodeQr, GENESIS_PIH, invoiceHtml, invoicePdf, qrSvg } from 'fawtara'; if (!encodeQr || !GENESIS_PIH || !invoiceHtml || !invoicePdf || !qrSvg('x')) process.exit(1); console.log('import ok');"
 
   scan:
-    name: Scan the printed QR codes
+    name: Scan the printed QR codes, check the PDF/A-3 files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +71,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/print-samples.mjs pages
-      - run: sudo apt-get update && sudo apt-get install -y zbar-tools poppler-utils
+      - run: sudo apt-get update && sudo apt-get install -y zbar-tools poppler-utils fonts-noto-core
       - name: Print each page with Chrome and scan it with ZBar
         shell: bash
         run: |
@@ -91,3 +91,16 @@ jobs:
             fi
           done
           exit $failed
+      - run: node scripts/pdf-samples.mjs pages
+      - name: Check the PDF/A-3 files with veraPDF, and take the XML out of them with Poppler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir pdfa
+          mv pages/*.a3.pdf pdfa/
+          docker run --rm -v "$PWD/pdfa:/data" verapdf/cli:v1.30.4 --flavour 3b --format text --verbose --recurse /data | tee report.txt
+          [ "$(grep -c '^PASS ' report.txt)" -eq "$(ls pages/*.html | wc -l)" ]
+          for file in pdfa/*.a3.pdf; do
+            pdfdetach -save 1 -o attached.xml "$file"
+            cmp attached.xml "pages/$(basename "$file" .a3.pdf).xml"
+          done

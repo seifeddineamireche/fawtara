@@ -493,7 +493,7 @@ const page = invoiceHtml(standard, { qr: readQr(cleared.clearedInvoice!)! });
 - `format` is `'a4'` or `'receipt'`, for both kinds of invoices. `logo` is the address of a picture, such as a `data:` URL.
 - The QR code of another invoice is refused: another seller, another amount or, for simplified invoices, another time.
 - **The page alone is not enough for the buyer of a standard invoice.** ZATCA wants you to share the cleared XML, or a
-  PDF/A-3 file with the XML inside. fawtara does not make PDF/A-3 files.
+  [PDF/A-3 file with the XML inside](#pdfa-3-with-the-xml-inside).
 
 For a layout of your own, `qrSvg` draws just the QR code, with the light border that scanners need:
 
@@ -502,6 +502,35 @@ import { qrSvg } from 'fawtara';
 
 qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg" width="35mm" ...'
 ```
+
+## PDF/A-3 with the XML inside
+
+The buyer of a standard invoice gets the cleared XML, or a PDF/A-3 file with this XML inside, which people can read too. Print
+the page with Chrome, and `invoicePdf` puts the XML in it:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import puppeteer from 'puppeteer';
+import { invoiceFileName, invoiceHtml, invoicePdf, readQr } from 'fawtara';
+
+const xml = cleared.clearedInvoice!; // The invoice that ZATCA returned.
+const browser = await puppeteer.launch();
+const page = await browser.newPage();
+await page.setContent(invoiceHtml(standard, { qr: readQr(xml)! }));
+const printed = await page.pdf({ preferCSSPageSize: true });
+await browser.close();
+
+await writeFile(invoiceFileName(xml, 'pdf'), invoicePdf(printed, xml));
+// 312345678900003_20261220T101500_STD-0001.pdf
+```
+
+- `invoicePdf` works with the PDFs of Chrome, Edge, Puppeteer, Playwright and other browsers made from Chromium. It adds what
+  PDF/A-3 (level B) wants, and leaves the pages as they are. PDFs of other programs are refused.
+- The computer that prints needs a font with Arabic letters, such as Noto Sans Arabic. Many servers have none, and Chrome
+  prints empty boxes then: `invoicePdf` refuses such a page. It also refuses the page of another invoice, when it comes from
+  `invoiceHtml`, and pictures with CMYK colors.
+- `invoiceFileName` gives the name that ZATCA's XML implementation standard wants for the file of an invoice.
+- Send ZATCA the XML itself, never the PDF.
 
 ## API
 
@@ -517,6 +546,8 @@ qrSvg(invoice.qr, { size: '35mm' }); // '<svg xmlns="http://www.w3.org/2000/svg"
 | `invoiceHtml(input, { qr })` | The invoice as a page to print, on A4 or as a receipt. |
 | `qrSvg(payload, options?)` | Draws the QR code as an SVG picture. |
 | `readQr(xml)` | The QR payload in the XML of an invoice, for example of a cleared one. |
+| `invoicePdf(printed, xml)` | A PDF/A-3 file from a PDF that Chrome printed, with the XML inside. |
+| `invoiceFileName(xml, extension?)` | The file name that ZATCA wants for an invoice. |
 | `parseCertificate(cert)` | VAT number, issuer, serial number, public key and digest of a certificate. |
 | `generateKeyPair()` | New secp256k1 key pair (PEM) for your CSR. |
 | `createCsr(input)` | Certificate signing request for the compliance and renewal APIs. |
@@ -531,7 +562,6 @@ Line and category VAT are rounded half up to 2 decimals.
 ## Not supported yet
 
 - Continuous supply and B2G transaction types.
-- PDF/A-3 files with the XML inside.
 
 Issues and pull requests are welcome.
 

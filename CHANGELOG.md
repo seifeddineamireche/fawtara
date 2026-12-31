@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `invoicePdf` turns a PDF that Chrome, Edge, Puppeteer or Playwright printed into a PDF/A-3 file with the XML of the invoice
+  inside: one of the two ways in which the buyer of a standard invoice may get it. It refuses pages with letters that had no
+  font, and pages of another invoice.
+- `invoiceFileName` gives the file name that ZATCA's XML implementation standard wants.
+- The XML of invoices does not change.
+
 ## 0.9.0
 
 - `invoiceHtml` makes a page to print from an invoice, on A4 or as a receipt for paper of 80 or 58 mm, in Arabic and

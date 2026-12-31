@@ -1,4 +1,4 @@
-// Writes the sample invoices as pages to print, each with the content of its QR code next to it.
+// Writes the sample invoices as pages to print, each with its XML and the content of its QR code next to it.
 // Usage: node scripts/print-samples.mjs <folder>   (after `npm run build`)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,11 +17,12 @@ const now = new Date('2026-12-20T12:00:00Z');
 let pages = 0;
 for (const [name, sample] of Object.entries(samples)) {
   const input = { issueDate: '2026-12-20', issueTime: '10:15:00', seller, ...sample };
-  const { qr } = signInvoice({ ...input, icv: 1, pih: GENESIS_PIH }, signer, { now });
+  const { qr, xml } = signInvoice({ ...input, icv: 1, pih: GENESIS_PIH }, signer, { now });
   for (const format of ['a4', 'receipt']) {
     const path = join(folder, `${name}-${format}`);
     writeFileSync(`${path}.html`, invoiceHtml(input, { qr, format, now }));
     writeFileSync(`${path}.txt`, qr);
+    writeFileSync(`${path}.xml`, xml);
     pages++;
   }
 }
